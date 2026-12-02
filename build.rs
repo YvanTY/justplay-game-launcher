@@ -3,6 +3,7 @@ use std::{env, fs, path::PathBuf};
 fn main() {
     slint_build::compile("ui/app.slint").expect("Slint UI failed to compile");
     embed_icon();
+    bundle_vigembus();
 
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let sdl_dir = manifest_dir
@@ -23,6 +24,27 @@ fn main() {
     for dest in [profile_dir.to_path_buf(), profile_dir.join("deps")] {
         fs::create_dir_all(&dest).unwrap();
         fs::copy(sdl_dir.join("SDL3.dll"), dest.join("SDL3.dll")).expect("failed to copy SDL3.dll");
+    }
+}
+
+/// Builds the ViGEmBus driver installer into the exe when packaging\redist has it (the release
+/// script downloads it there), so the launcher can install the driver without a download.
+/// Without it the launcher downloads the installer when it is needed.
+fn bundle_vigembus() {
+    const INSTALLER: &str = "ViGEmBus_1.22.0_x64_x86_arm64.exe";
+    println!("cargo::rustc-check-cfg=cfg(bundled_vigembus)");
+    // A directory is watched for any change inside it; packaging always exists.
+    println!("cargo:rerun-if-changed=packaging");
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let installer = manifest_dir.join("packaging").join("redist").join(INSTALLER);
+    if installer.is_file() {
+        println!("cargo:rustc-cfg=bundled_vigembus");
+        println!("cargo:rustc-env=JUSTPLAY_VIGEMBUS={}", installer.display());
+    } else {
+        println!(
+            "cargo:warning=packaging/redist/{INSTALLER} not found; the launcher will download \
+             the ViGEmBus driver when it is needed instead of carrying it"
+        );
     }
 }
 

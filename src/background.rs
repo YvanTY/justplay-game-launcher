@@ -85,6 +85,8 @@ pub enum Event {
         /// Picked on the Choose art screen (rather than found automatically).
         picked: bool,
     },
+    /// The ViGEmBus driver's installer finished.
+    DriverInstalled(Result<crate::driver::Installed, String>),
 }
 
 /// Music from a game's store trailer: (game id, title, Steam app if known, art folder).
@@ -843,6 +845,21 @@ pub fn spawn_update_check(notifier: Notifier) {
         .spawn(move || notifier.send(Event::LatestRelease(crate::update::latest())));
     if let Err(e) = spawned {
         crate::diag::log(&format!("update check could not start: {e}"));
+    }
+}
+
+/// Installs the ViGEmBus driver: Windows' permission prompt, then the installer's own window.
+pub fn spawn_driver_install(notifier: Notifier) {
+    let spawned = std::thread::Builder::new()
+        .name("driver-install".into())
+        .spawn({
+            let notifier = notifier.clone();
+            move || notifier.send(Event::DriverInstalled(crate::driver::install()))
+        });
+    if let Err(e) = spawned {
+        notifier.send(Event::DriverInstalled(Err(format!(
+            "the installer could not start: {e}"
+        ))));
     }
 }
 

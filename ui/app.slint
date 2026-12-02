@@ -705,8 +705,10 @@ export component AppWindow inherits Window {
     // 0 none, 1 quick panel, 2 power, 3 settings, 4 controllers, 5 add games, 6 choose art
     in property <int> overlay;
     in property <int> panel-index;
-    // "Quit JustPlay?": 0 Quit, 1 Cancel.
-    in property <int> quit-index;
+    // The two-button dialog: "Quit JustPlay?" (0 Quit, 1 Cancel), or with dialog-is-driver
+    // "Set up Xbox controller support?" (0 Install, 1 Play without it).
+    in property <int> dialog-index;
+    in property <bool> dialog-is-driver;
     // Connected controllers (home battery badges, Controllers screen chips) and the one shown.
     in property <[PadView]> pad-views;
     in property <int> pad-index;
@@ -2309,7 +2311,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    // --- "Quit JustPlay?" ---
+    // --- "Quit JustPlay?" / "Set up Xbox controller support?" ---
     if overlay == 7: Rectangle {
         background: #000000b0;
         Hit {
@@ -2320,7 +2322,7 @@ export component AppWindow inherits Window {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: 760 * u;
-            height: 330 * u;
+            height: (dialog-is-driver ? 390 : 330) * u;
             border-radius: 24 * u;
             background: #0f1522f7;
             border-width: 1px;
@@ -2332,7 +2334,7 @@ export component AppWindow inherits Window {
             Text {
                 x: 48 * u;
                 y: 44 * u;
-                text: "Quit JustPlay?";
+                text: dialog-is-driver ? "Set up Xbox controller support?" : "Quit JustPlay?";
                 font-size: 40 * u;
                 font-weight: 600;
                 color: white;
@@ -2342,20 +2344,22 @@ export component AppWindow inherits Window {
                 x: 48 * u;
                 y: 108 * u;
                 width: parent.width - 96 * u;
-                text: "You can start JustPlay again any time from its shortcut.";
+                text: dialog-is-driver
+                    ? "This game expects an Xbox controller. JustPlay can install the free ViGEmBus driver so your controller works as one (Windows asks for permission once)."
+                    : "You can start JustPlay again any time from its shortcut.";
                 font-size: 22 * u;
                 color: #ffffff99;
                 wrap: word-wrap;
             }
 
-            for choice[i] in ["Quit", "Cancel"]: Rectangle {
-                property <bool> focused: i == quit-index;
+            for choice[i] in dialog-is-driver ? ["Install", "Play without it"] : ["Quit", "Cancel"]: Rectangle {
+                property <bool> focused: i == dialog-index;
                 x: 48 * u + i * 340 * u;
                 y: parent.height - 120 * u;
                 width: 320 * u;
                 height: 72 * u;
                 border-radius: 36 * u;
-                background: focused ? (i == 0 ? #e5484d : #2d8cff) : choice-hit.has-hover && Mouse.visible ? #ffffff2e : #ffffff17;
+                background: focused ? (i == 0 && !dialog-is-driver ? #e5484d : #2d8cff) : choice-hit.has-hover && Mouse.visible ? #ffffff2e : #ffffff17;
                 animate background { duration: 100ms; }
                 Text {
                     width: parent.width;

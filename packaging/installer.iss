@@ -1,4 +1,4 @@
-﻿; Installer for JustPlay - Game Launcher (Inno Setup 6). Built by packaging\build-release.ps1,
+; Installer for JustPlay - Game Launcher (Inno Setup 6). Built by packaging\build-release.ps1,
 ; which stages the files in dist\JustPlay and passes the version.
 
 #ifndef AppVersion
@@ -39,7 +39,6 @@ Name: "vigembus"; Description: "Install the ViGEmBus driver: lets any controller
 [Files]
 Source: "..\dist\JustPlay\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Source: "redist\ViGEmBus_1.22.0_x64_x86_arm64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Tasks: vigembus
-Source: "ViGEmBus-LICENSE.txt"; DestDir: "{app}"; Tasks: vigembus
 
 [Icons]
 Name: "{group}\JustPlay"; Filename: "{app}\JustPlay.exe"

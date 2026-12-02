@@ -13,9 +13,8 @@ update this folder without losing them.
 Xbox-only games and other controllers
 -------------------------------------
 JustPlay can make any controller look like an Xbox controller to games that only accept
-Xbox pads. That needs the free ViGEmBus driver, which the installer version sets up for you.
-With this portable version, install it yourself from:
-https://github.com/nefarius/ViGEmBus/releases
+Xbox pads. That needs the free ViGEmBus driver, which JustPlay carries: the first time you
+play such a game it offers to install it (Windows asks for permission once).
 
 "Windows protected your PC"?
 ----------------------------

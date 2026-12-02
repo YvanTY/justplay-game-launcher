@@ -1,4 +1,4 @@
-﻿//! The quick panel (Menu button) and the screens it opens: Power and Settings (the Controllers
+//! The quick panel (Menu button) and the screens it opens: Power and Settings (the Controllers
 //! and Add games screens have their own logic). UI-free so the navigation can be unit-tested;
 //! main.rs mirrors it into the window.
 
@@ -16,6 +16,9 @@ pub enum Overlay {
     Art,
     /// "Quit JustPlay?" (B on the home screen).
     Quit,
+    /// "Set up Xbox controller support?": Play on a game that needs the ViGEmBus driver
+    /// while it is missing.
+    Driver,
 }
 
 /// Quick panel tiles, laid out two per row.
@@ -88,6 +91,9 @@ pub enum MenuEffect {
     ShutDown,
     /// Step a setting by -1 or +1.
     Adjust(Setting, i32),
+    /// "Set up Xbox controller support?" answered: install the driver, or play without it.
+    InstallDriver,
+    PlayWithoutDriver,
 }
 
 pub struct Menus {
@@ -95,8 +101,9 @@ pub struct Menus {
     pub panel_focus: usize,
     pub power_focus: usize,
     pub settings_focus: usize,
-    /// In "Quit JustPlay?": 0 Quit, 1 Cancel.
-    pub quit_focus: usize,
+    /// The two-button dialogs: "Quit JustPlay?" (0 Quit, 1 Cancel) and "Set up Xbox
+    /// controller support?" (0 Install, 1 Play without it).
+    pub dialog_focus: usize,
 }
 
 impl Menus {
@@ -106,7 +113,7 @@ impl Menus {
             panel_focus: 0,
             power_focus: 0,
             settings_focus: 0,
-            quit_focus: 1,
+            dialog_focus: 1,
         }
     }
 
@@ -114,19 +121,30 @@ impl Menus {
     /// must not close the launcher.
     pub fn ask_quit(&mut self) {
         self.overlay = Overlay::Quit;
-        self.quit_focus = 1;
+        self.dialog_focus = 1;
     }
 
-    fn handle_quit(&mut self, action: Action) -> Vec<MenuEffect> {
+    /// Asks to install the Xbox controller driver; Install is selected.
+    pub fn ask_driver(&mut self) {
+        self.overlay = Overlay::Driver;
+        self.dialog_focus = 0;
+    }
+
+    /// A two-button dialog: `first` and `second` are what A does on each button; B closes it.
+    fn handle_dialog(
+        &mut self,
+        action: Action,
+        first: Option<MenuEffect>,
+        second: Option<MenuEffect>,
+    ) -> Vec<MenuEffect> {
         match action {
-            Action::Left | Action::Up => self.quit_focus = 0,
-            Action::Right | Action::Down => self.quit_focus = 1,
+            Action::Left | Action::Up => self.dialog_focus = 0,
+            Action::Right | Action::Down => self.dialog_focus = 1,
             Action::Back => self.overlay = Overlay::None,
             Action::Confirm => {
                 self.overlay = Overlay::None;
-                if self.quit_focus == 0 {
-                    return vec![MenuEffect::Exit];
-                }
+                let chosen = if self.dialog_focus == 0 { first } else { second };
+                return chosen.into_iter().collect();
             }
             _ => {}
         }
@@ -157,7 +175,12 @@ impl Menus {
             Overlay::Panel => self.handle_panel(action),
             Overlay::Power => self.handle_power(action),
             Overlay::Settings => self.handle_settings(action),
-            Overlay::Quit => self.handle_quit(action),
+            Overlay::Quit => self.handle_dialog(action, Some(MenuEffect::Exit), None),
+            Overlay::Driver => self.handle_dialog(
+                action,
+                Some(MenuEffect::InstallDriver),
+                Some(MenuEffect::PlayWithoutDriver),
+            ),
             // These screens have their own logic; this only covers leaving them.
             Overlay::Controllers | Overlay::AddGames | Overlay::Art => {
                 if action == Action::Back {
@@ -337,6 +360,25 @@ mod tests {
         menus.ask_quit();
         menus.handle(Action::Left);
         assert_eq!(menus.handle(Action::Confirm), [MenuEffect::Exit]);
+    }
+
+    #[test]
+    fn the_driver_dialog_installs_plays_without_or_closes() {
+        let mut menus = Menus::new();
+        menus.ask_driver();
+        assert_eq!(menus.overlay, Overlay::Driver);
+        assert_eq!(
+            menus.handle(Action::Confirm),
+            [MenuEffect::InstallDriver],
+            "Install is selected"
+        );
+        assert_eq!(menus.overlay, Overlay::None);
+        menus.ask_driver();
+        menus.handle(Action::Right);
+        assert_eq!(menus.handle(Action::Confirm), [MenuEffect::PlayWithoutDriver]);
+        menus.ask_driver();
+        assert!(menus.handle(Action::Back).is_empty());
+        assert_eq!(menus.overlay, Overlay::None);
     }
 
     #[test]

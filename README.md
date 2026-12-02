@@ -13,7 +13,8 @@ starts, the launcher gets out of the way and uses almost nothing until you come 
   (recommended): installs JustPlay with Start menu and desktop shortcuts, and offers the
   ViGEmBus driver so any controller works in Xbox-only games.
 - **[JustPlay-portable.zip](https://github.com/YvanTY/justplay-game-launcher/releases/latest/download/JustPlay-portable.zip)**:
-  nothing to install; unzip anywhere and run `JustPlay.exe`.
+  nothing to install; unzip anywhere and run `JustPlay.exe`. It offers the ViGEmBus driver
+  the first time a game needs it.
 
 Windows 10 or 11, 64-bit. JustPlay isn't digitally signed yet, so Windows may show
 "Windows protected your PC" the first time: click **More info**, then **Run anyway**.
@@ -61,8 +62,9 @@ on the wrong screen, sound coming out of the wrong speakers.
 ## Requirements
 
 - Windows 10 or 11, 64-bit
-- [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) for the virtual Xbox controller
-  (optional: without it, games see your pad as it is)
+- [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) for the virtual Xbox controller:
+  built into JustPlay, which installs it when a game first needs it (optional: without it,
+  games see your pad as it is)
 - To build from source: [Rust](https://rustup.rs) (stable, MSVC toolchain) and the
   Windows 10/11 SDK (installed with the Visual Studio C++ build tools)
 
@@ -79,6 +81,9 @@ Without the Visual Studio C++ build tools (a multi-GB download), `.\build-gnu.ps
 with Rust's GNU toolchain instead (`rustup toolchain install stable-x86_64-pc-windows-gnu`):
 it runs the tests and writes `target\x86_64-pc-windows-gnu\release\game-launcher.exe`. That
 exe has no icon; `.\tools\copy-exe-resources.ps1` copies it from a released `JustPlay.exe`.
+
+With `packaging\redist\ViGEmBus_1.22.0_x64_x86_arm64.exe` present (the release script downloads
+it), the build carries the driver installer; without it the launcher downloads it when needed.
 
 SDL3 is included in `vendor/` and copied next to the executable by the build.
 `.\packaging\build-release.ps1` builds both downloads into `dist\` (needs

@@ -9,6 +9,7 @@ mod config;
 mod controllers;
 mod diag;
 mod display;
+mod driver;
 mod emulation;
 mod emulators;
 mod home;
@@ -172,9 +173,13 @@ struct App {
     renaming: Option<(String, keyboard::Keyboard)>,
     /// Emulator setup: the emulator found, waiting for its games folder.
     pending_emulator: Option<(PathBuf, &'static emulators::Preset)>,
-    /// Game whose launch was held once to say the Xbox pad driver is missing; pressing Play
-    /// again starts it anyway.
-    xbox_driver_warned: Option<usize>,
+    /// The game (by id) that needs the Xbox pad driver while it is missing: waiting on "Set up
+    /// Xbox controller support?" or on the driver's installer, started once that is done.
+    driver_for: Option<String>,
+    /// The driver's installer is running (on its own thread).
+    driver_installing: bool,
+    /// Games (by id) chosen to play without the driver this session: not asked again.
+    without_driver: HashSet<String>,
     /// Looks every hour whether the daily update check is due.
     update_timer: Timer,
     /// Games whose trailer music was queued this session.
@@ -306,7 +311,9 @@ fn main() -> Result<(), slint::PlatformError> {
         ps3_music_queued: HashSet::new(),
         renaming: None,
         pending_emulator: None,
-        xbox_driver_warned: None,
+        driver_for: None,
+        driver_installing: false,
+        without_driver: HashSet::new(),
         update_timer: Timer::default(),
         music_queued: HashSet::new(),
         music_picking: HashSet::new(),
@@ -772,7 +779,7 @@ fn click(ui: &AppWindow, app: &mut App, target: Target, a: usize, b: usize, step
             Then::Nothing
         }
         Target::QuitChoice => {
-            app.menus.quit_focus = a.min(1);
+            app.menus.dialog_focus = a.min(1);
             Then::Action(Action::Confirm)
         }
         // --- Rename keyboard ---
@@ -1294,10 +1301,52 @@ fn drain_background(ui: &AppWindow, app: &mut App) {
             }
             // A scan that was cancelled (screen closed) still finishing its last step.
             background::Event::ScanProgress { .. } | background::Event::ScanDone { .. } => {}
+            background::Event::DriverInstalled(result) => driver_installed(ui, app, result),
         }
     }
     for problem in app.images.problems.drain(..) {
         diag::log(&problem);
+    }
+}
+
+/// The ViGEmBus installer finished: start the game that was waiting for it, or say why not.
+fn driver_installed(ui: &AppWindow, app: &mut App, result: Result<driver::Installed, String>) {
+    app.driver_installing = false;
+    let id = app.driver_for.take();
+    let game = id
+        .as_ref()
+        .and_then(|id| app.home.games.iter().position(|g| &g.id == id));
+    match result {
+        Ok(driver::Installed::Ready) => {
+            diag::log("ViGEmBus driver installed and ready");
+            app.toasts
+                .show(ui, "Xbox controller support is ready".into());
+            if let Some(game) = game {
+                start_game(ui, app, game);
+            }
+        }
+        outcome => {
+            let text = match outcome {
+                Ok(_) => {
+                    diag::log("ViGEmBus driver installed; it starts after a restart");
+                    "Xbox controller support is installed and works after Windows restarts. \
+                     Press Play to start without it for now"
+                        .to_string()
+                }
+                Err(e) => {
+                    diag::log(&format!("ViGEmBus driver install failed: {e}"));
+                    format!(
+                        "Xbox controller support couldn't be set up: {e}. \
+                         Press Play to start without it"
+                    )
+                }
+            };
+            // Asked once is enough: Play now starts the game as the pad is.
+            if let Some(id) = id {
+                app.without_driver.insert(id);
+            }
+            app.toasts.show(ui, text);
+        }
     }
 }
 
@@ -1634,23 +1683,23 @@ fn start_game(ui: &AppWindow, app: &mut App, game: usize) {
         return;
     }
     // Without ViGEmBus the controller silently stays a non-Xbox pad in the game, and the
-    // launcher is hidden by then, so say it here: once per game, a second Play starts anyway.
+    // launcher is hidden by then: offer to install the driver first (or play without it).
     let translation = translation_for(&app.home, game);
-    if translation != Translate::Off && app.xbox_driver_warned != Some(game) {
+    let id = app.home.games[game].id.clone();
+    if app.driver_installing {
+        app.toasts
+            .show(ui, "Still setting up Xbox controller support…".into());
+        return;
+    }
+    if translation != Translate::Off && !app.without_driver.contains(&id) {
         if let Err(e) = emulation::driver_ready() {
             diag::log(&format!("launch held: Xbox controller emulation unavailable: {e}"));
-            app.xbox_driver_warned = Some(game);
-            app.toasts.show(
-                ui,
-                "Your controller can't act as an Xbox pad: install the ViGEmBus driver \
-                 (github.com/nefarius/ViGEmBus/releases). \
-                 Press Play again to start without it"
-                    .into(),
-            );
+            app.driver_for = Some(id);
+            app.menus.ask_driver();
+            push_menus(ui, app);
             return;
         }
     }
-    app.xbox_driver_warned = None;
     // Plugged in before the game starts so it finds the virtual pad when it enumerates pads.
     input::set_translation(translation);
     // Games open on the main display: switch first if they belong on another screen.
@@ -2327,7 +2376,15 @@ fn handle_menu_action(ui: &AppWindow, app: &mut App, action: Action) {
         }
         return;
     }
-    let snapshot = |m: &Menus| (m.overlay, m.panel_focus, m.power_focus, m.settings_focus);
+    let snapshot = |m: &Menus| {
+        (
+            m.overlay,
+            m.panel_focus,
+            m.power_focus,
+            m.settings_focus,
+            m.dialog_focus,
+        )
+    };
     let before = snapshot(&app.menus);
     let effects = app.menus.handle(action);
     let after = snapshot(&app.menus);
@@ -2356,6 +2413,22 @@ fn handle_menu_action(ui: &AppWindow, app: &mut App, action: Action) {
             MenuEffect::ShowEmulators => show_emulators(app),
             MenuEffect::Exit => {
                 let _ = slint::quit_event_loop();
+            }
+            MenuEffect::InstallDriver => {
+                app.driver_installing = true;
+                app.toasts.show(
+                    ui,
+                    "Setting up Xbox controller support: allow it when Windows asks".into(),
+                );
+                background::spawn_driver_install(app.notifier.clone());
+            }
+            MenuEffect::PlayWithoutDriver => {
+                if let Some(id) = app.driver_for.take() {
+                    app.without_driver.insert(id.clone());
+                    if let Some(game) = app.home.games.iter().position(|g| g.id == id) {
+                        start_game(ui, app, game);
+                    }
+                }
             }
             MenuEffect::Sleep => report(ui, app, launcher::sleep()),
             MenuEffect::Restart => report(ui, app, launcher::restart()),
@@ -4158,11 +4231,12 @@ fn push_menus(ui: &AppWindow, app: &App) {
         Overlay::Controllers => 4,
         Overlay::AddGames => 5,
         Overlay::Art => 6,
-        Overlay::Quit => 7,
+        Overlay::Quit | Overlay::Driver => 7,
     });
+    ui.set_dialog_is_driver(menus.overlay == Overlay::Driver);
     ui.set_panel_index(menus.panel_focus as i32);
     ui.set_power_index(menus.power_focus as i32);
-    ui.set_quit_index(menus.quit_focus as i32);
+    ui.set_dialog_index(menus.dialog_focus as i32);
     ui.set_settings_index(menus.settings_focus as i32);
     let settings = app.home.state.settings;
     // Listing screens and sound outputs costs a few system calls: only while Settings is open.

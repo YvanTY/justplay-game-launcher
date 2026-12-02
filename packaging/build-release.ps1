@@ -15,6 +15,20 @@ function Invoke-Tool([string]$what, [scriptblock]$command) {
 $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
 Write-Host "JustPlay $version"
 
+# The ViGEmBus driver installer: built into JustPlay.exe (build.rs embeds it, so the launcher
+# can install the driver itself) and offered by the Setup when the driver is missing.
+$vigem = Join-Path $root 'packaging\redist\ViGEmBus_1.22.0_x64_x86_arm64.exe'
+if (-not (Test-Path $vigem)) {
+  New-Item -ItemType Directory -Force (Split-Path $vigem) | Out-Null
+  Invoke-Tool 'ViGEmBus download' {
+    gh release download v1.22.0 -R nefarius/ViGEmBus -p 'ViGEmBus_1.22.0_x64_x86_arm64.exe' -D (Split-Path $vigem)
+  }
+}
+$signature = Get-AuthenticodeSignature $vigem
+if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Nefarius') {
+  throw "ViGEmBus installer signature is not valid: $($signature.Status)"
+}
+
 Invoke-Tool 'cargo build' { cargo build --release }
 
 # The files both downloads contain.
@@ -25,6 +39,8 @@ Copy-Item target\release\game-launcher.exe (Join-Path $stage 'JustPlay.exe')
 Copy-Item target\release\SDL3.dll $stage
 Copy-Item LICENSE (Join-Path $stage 'LICENSE.txt')
 Copy-Item packaging\README.txt $stage
+# ViGEmBus is built into JustPlay.exe: its license goes with it.
+Copy-Item packaging\ViGEmBus-LICENSE.txt $stage
 
 # Notices for what is built into JustPlay.exe and shipped beside it.
 $notices = New-Object System.Collections.Generic.List[string]
@@ -54,18 +70,7 @@ Set-Content (Join-Path $stage 'THIRD-PARTY-NOTICES.txt') $notices -Encoding utf8
 # Portable download.
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath (Join-Path $root 'dist\JustPlay-portable.zip')
 
-# Installer, with the ViGEmBus driver offered when it is missing.
-$vigem = Join-Path $root 'packaging\redist\ViGEmBus_1.22.0_x64_x86_arm64.exe'
-if (-not (Test-Path $vigem)) {
-  New-Item -ItemType Directory -Force (Split-Path $vigem) | Out-Null
-  Invoke-Tool 'ViGEmBus download' {
-    gh release download v1.22.0 -R nefarius/ViGEmBus -p 'ViGEmBus_1.22.0_x64_x86_arm64.exe' -D (Split-Path $vigem)
-  }
-}
-$signature = Get-AuthenticodeSignature $vigem
-if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Nefarius') {
-  throw "ViGEmBus installer signature is not valid: $($signature.Status)"
-}
+# Installer.
 $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") |
   Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup 6 is not installed (winget install JRSoftware.InnoSetup)" }
