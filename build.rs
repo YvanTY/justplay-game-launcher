@@ -14,12 +14,14 @@ fn main() {
     println!("cargo:rustc-link-search=native={}", sdl_dir.display());
     println!("cargo:rerun-if-changed=vendor/SDL3/lib/x64/SDL3.dll");
 
-    // OUT_DIR is target/<profile>/build/<pkg>-<hash>/out. The exe lives in target/<profile>
-    // and test binaries in target/<profile>/deps; both need SDL3.dll beside them to start.
+    // OUT_DIR is target/<profile>/build/<pkg>-<hash>/out (newer Cargo: build/<pkg>/<hash>/out).
+    // The exe lives in target/<profile> and test binaries in target/<profile>/deps; both need
+    // SDL3.dll beside them to start.
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let profile_dir = out_dir
         .ancestors()
-        .nth(3)
+        .find(|dir| dir.file_name().is_some_and(|name| name == "build"))
+        .and_then(|build| build.parent())
         .expect("unexpected OUT_DIR layout");
     for dest in [profile_dir.to_path_buf(), profile_dir.join("deps")] {
         fs::create_dir_all(&dest).unwrap();

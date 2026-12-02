@@ -87,7 +87,8 @@ it), the build carries the driver installer; without it the launcher downloads i
 
 SDL3 is included in `vendor/` and copied next to the executable by the build.
 `.\packaging\build-release.ps1` builds both downloads into `dist\` (needs
-[Inno Setup 6](https://jrsoftware.org/isinfo.php) for the installer).
+[Inno Setup 6](https://jrsoftware.org/isinfo.php) for the installer). Without the Visual Studio tools:
+`.\packaging\build-release.ps1 -Gnu -ResourcesFrom <a released JustPlay.exe>`.
 
 ## Setting up your games
 

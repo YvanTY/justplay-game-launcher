@@ -1,9 +1,11 @@
 # Copies the icon and version resources from one exe into another (Windows resource API).
 # Used after a GNU-toolchain build, which can't compile them without the Windows SDK's rc.exe:
 #   .\tools\copy-exe-resources.ps1 -From E:\Games\JustPlay\JustPlay.exe -To target\...\game-launcher.exe
+# -Version 0.4.0 rewrites the copied version details (Explorer, Task Manager) to that version.
 param(
   [Parameter(Mandatory)] [string]$From,
-  [Parameter(Mandatory)] [string]$To
+  [Parameter(Mandatory)] [string]$To,
+  [string]$Version
 )
 $ErrorActionPreference = 'Stop'
 
@@ -35,7 +37,30 @@ public static class ResCopy {
 
     class Item { public int Type; public int Name; public ushort Lang; public byte[] Data; }
 
-    public static int Copy(string from, string to) {
+    // Rewrites a VS_VERSIONINFO's numbers (fixed part) and its version strings (same length only).
+    static void SetVersion(byte[] data, int[] v) {
+        for (int i = 0; i + 24 <= data.Length; i += 4) {
+            if (BitConverter.ToUInt32(data, i) != 0xFEEF04BD) continue;
+            int ms = (v[0] << 16) | v[1], ls = v[2] << 16;
+            string old = (BitConverter.ToUInt16(data, i + 10)) + "." + BitConverter.ToUInt16(data, i + 8) + "." + BitConverter.ToUInt16(data, i + 14);
+            foreach (int at in new[] { 8, 16 }) {
+                BitConverter.GetBytes(ms).CopyTo(data, i + at);
+                BitConverter.GetBytes(ls).CopyTo(data, i + at + 4);
+            }
+            var from = System.Text.Encoding.Unicode.GetBytes(old + "\0");
+            var to = System.Text.Encoding.Unicode.GetBytes(v[0] + "." + v[1] + "." + v[2] + "\0");
+            if (from.Length != to.Length) throw new Exception("version text " + old + " can't change length");
+            for (int j = 0; j + from.Length <= data.Length; j += 2) {
+                bool same = true;
+                for (int k = 0; k < from.Length && same; k++) same = data[j + k] == from[k];
+                if (same) to.CopyTo(data, j);
+            }
+            return;
+        }
+        throw new Exception("no fixed version info found");
+    }
+
+    public static int Copy(string from, string to, int[] version) {
         var src = LoadLibraryEx(from, IntPtr.Zero, LOAD_LIBRARY_AS_DATAFILE);
         if (src == IntPtr.Zero) throw new Exception("cannot open " + from + ": " + Marshal.GetLastWin32Error());
         var items = new List<Item>();
@@ -57,6 +82,7 @@ public static class ResCopy {
             }
         } finally { FreeLibrary(src); }
         if (items.Count == 0) return 0;
+        if (version != null) foreach (var it in items) if (it.Type == 16) SetVersion(it.Data, version);
         var dst = BeginUpdateResource(to, false);
         if (dst == IntPtr.Zero) throw new Exception("cannot update " + to + ": " + Marshal.GetLastWin32Error());
         foreach (var it in items) {
@@ -71,5 +97,7 @@ public static class ResCopy {
 }
 '@
 
-$count = [ResCopy]::Copy((Resolve-Path $From).Path, (Resolve-Path $To).Path)
-Write-Host "Copied $count icon/version resources from $From"
+$numbers = $null
+if ($Version) { $numbers = [int[]]($Version.Split('.') | ForEach-Object { [int]$_ }) }
+$count = [ResCopy]::Copy((Resolve-Path $From).Path, (Resolve-Path $To).Path, $numbers)
+Write-Host "Copied $count icon/version resources from $From$(if ($Version) { " (version set to $Version)" })"

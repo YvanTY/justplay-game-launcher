@@ -1,5 +1,8 @@
 # Builds the two downloads in dist\: JustPlay-portable.zip and JustPlay-Setup.exe.
 # Run from the repository root:  .\packaging\build-release.ps1
+# Without Visual Studio's C++ tools: -Gnu builds with build-gnu.ps1, and -ResourcesFrom takes the
+# icon and version details from a released JustPlay.exe (the GNU build can't compile them).
+param([switch]$Gnu, [string]$ResourcesFrom)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
@@ -29,14 +32,23 @@ if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notm
   throw "ViGEmBus installer signature is not valid: $($signature.Status)"
 }
 
-Invoke-Tool 'cargo build' { cargo build --release }
+if ($Gnu) {
+  Invoke-Tool 'GNU build' { powershell -ExecutionPolicy Bypass -File (Join-Path $root 'build-gnu.ps1') }
+  $built = 'target\x86_64-pc-windows-gnu\release'
+} else {
+  Invoke-Tool 'cargo build' { cargo build --release }
+  $built = 'target\release'
+}
 
 # The files both downloads contain.
 $stage = Join-Path $root 'dist\JustPlay'
 Remove-Item (Join-Path $root 'dist') -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory $stage | Out-Null
-Copy-Item target\release\game-launcher.exe (Join-Path $stage 'JustPlay.exe')
-Copy-Item target\release\SDL3.dll $stage
+Copy-Item "$built\game-launcher.exe" (Join-Path $stage 'JustPlay.exe')
+Copy-Item vendor\SDL3\lib\x64\SDL3.dll $stage
+if ($ResourcesFrom) {
+  & (Join-Path $root 'tools\copy-exe-resources.ps1') -From $ResourcesFrom -To (Join-Path $stage 'JustPlay.exe') -Version $version
+}
 Copy-Item LICENSE (Join-Path $stage 'LICENSE.txt')
 Copy-Item packaging\README.txt $stage
 # ViGEmBus is built into JustPlay.exe: its license goes with it.
