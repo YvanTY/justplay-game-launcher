@@ -229,7 +229,7 @@ impl AddGames {
             kind: PlaceKind::AddEmulator,
             path: None,
             title: "Add an emulator…".into(),
-            detail: "PCSX2, Ryujinx, yuzu, Dolphin, DuckStation, PPSSPP or Cemu".into(),
+            detail: "RPCS3, PCSX2, Ryujinx, yuzu, Dolphin, DuckStation, PPSSPP or Cemu".into(),
         });
         // Starts on "Add an emulator…": that's what this screen is opened for.
         self.place_focus = rows.len() - 1;

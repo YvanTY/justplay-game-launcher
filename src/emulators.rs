@@ -17,7 +17,18 @@ pub struct Preset {
     pub extensions: &'static [&'static str],
 }
 
-pub const PRESETS: [Preset; 7] = [
+/// RPCS3 keeps its own game list (and installed games), so it needs no games folder: its
+/// games are imported from there (library/rpcs3.rs).
+pub const RPCS3: &str = "RPCS3";
+
+pub const PRESETS: [Preset; 8] = [
+    Preset {
+        system: "PS3",
+        name: RPCS3,
+        exes: &["rpcs3"],
+        args: r#"--no-gui "{rom}""#,
+        extensions: &[],
+    },
     Preset {
         system: "PS2",
         name: "PCSX2",
@@ -145,6 +156,7 @@ mod tests {
         );
         assert_eq!(system(r"E:\Emu\PPSSPPWindows64.exe"), Some("PSP"));
         assert_eq!(system(r"E:\Emu\Cemu\Cemu.exe"), Some("Wii U"));
+        assert_eq!(system(r"E:\Games\PS3 Emulator\rpcs3.exe"), Some("PS3"));
         assert_eq!(system(r"E:\Emu\pcsx2.txt"), None, "only programs");
         assert_eq!(system(r"E:\Games\Hades\Hades.exe"), None);
     }
@@ -169,6 +181,23 @@ mod tests {
         assert_eq!(config.name, "PS2");
         assert!(config.args.contains("{rom}"));
         assert!(config.extensions.contains(&"iso".to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finds_rpcs3_beside_an_old_copy() {
+        let dir = std::env::temp_dir().join(format!(
+            "game-launcher-test-emu-rpcs3-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("rpcs3_old")).unwrap();
+        std::fs::write(dir.join("rpcs3_old").join("rpcs3.exe"), b"").unwrap();
+        std::fs::write(dir.join("rpcs3.exe"), b"").unwrap();
+        std::fs::write(dir.join("Qt6Core.dll"), b"").unwrap();
+        let (exe, preset) = find_in(&dir).unwrap();
+        assert_eq!(exe, dir.join("rpcs3.exe"));
+        assert_eq!(preset.name, RPCS3);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -44,6 +44,8 @@ pub struct State {
     pub renames: BTreeMap<String, String>,
     /// Emulators set up from the launcher (Emulators screen), next to config.toml's.
     pub added_systems: Vec<crate::config::SystemConfig>,
+    /// RPCS3 set up from the Emulators screen (config.toml's [rpcs3] wins when both exist).
+    pub rpcs3: Option<crate::config::Rpcs3Config>,
     /// Game id -> the store trailer its music came from (None: no trailer found). Looked up
     /// once; the Choose art screen shows the one in use.
     pub music_lookups: BTreeMap<String, Option<u64>>,

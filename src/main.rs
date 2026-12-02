@@ -172,6 +172,9 @@ struct App {
     renaming: Option<(String, keyboard::Keyboard)>,
     /// Emulator setup: the emulator found, waiting for its games folder.
     pending_emulator: Option<(PathBuf, &'static emulators::Preset)>,
+    /// Game whose launch was held once to say the Xbox pad driver is missing; pressing Play
+    /// again starts it anyway.
+    xbox_driver_warned: Option<usize>,
     /// Looks every hour whether the daily update check is due.
     update_timer: Timer,
     /// Games whose trailer music was queued this session.
@@ -303,6 +306,7 @@ fn main() -> Result<(), slint::PlatformError> {
         ps3_music_queued: HashSet::new(),
         renaming: None,
         pending_emulator: None,
+        xbox_driver_warned: None,
         update_timer: Timer::default(),
         music_queued: HashSet::new(),
         music_picking: HashSet::new(),
@@ -1327,6 +1331,9 @@ fn hero_loaded(ui: &AppWindow, app: &mut App, path: PathBuf, pixels: Option<scal
 /// config.toml's emulators plus the ones set up from the launcher.
 fn with_added_systems(mut config: config::Config, state: &state::State) -> config::Config {
     config.systems.extend(state.added_systems.iter().cloned());
+    if config.rpcs3.is_none() {
+        config.rpcs3 = state.rpcs3.clone();
+    }
     config
 }
 
@@ -1626,8 +1633,26 @@ fn start_game(ui: &AppWindow, app: &mut App, game: usize) {
             .show(ui, format!("Close {title} first (⋯ → Close game)"));
         return;
     }
+    // Without ViGEmBus the controller silently stays a non-Xbox pad in the game, and the
+    // launcher is hidden by then, so say it here: once per game, a second Play starts anyway.
+    let translation = translation_for(&app.home, game);
+    if translation != Translate::Off && app.xbox_driver_warned != Some(game) {
+        if let Err(e) = emulation::driver_ready() {
+            diag::log(&format!("launch held: Xbox controller emulation unavailable: {e}"));
+            app.xbox_driver_warned = Some(game);
+            app.toasts.show(
+                ui,
+                "Your controller can't act as an Xbox pad: install the ViGEmBus driver \
+                 (github.com/nefarius/ViGEmBus/releases). \
+                 Press Play again to start without it"
+                    .into(),
+            );
+            return;
+        }
+    }
+    app.xbox_driver_warned = None;
     // Plugged in before the game starts so it finds the virtual pad when it enumerates pads.
-    input::set_translation(translation_for(&app.home, game));
+    input::set_translation(translation);
     // Games open on the main display: switch first if they belong on another screen.
     let game_screen = app.home.state.game_screen.clone();
     use_screen_layout(ui, app, &game_screen, true);
@@ -2966,6 +2991,19 @@ fn show_emulators(app: &mut App) {
             rows.push((system.name.clone(), detail, system.emulator.clone(), false));
         }
     }
+    // Shown unless config.toml's [rpcs3] (listed above) is the one in use.
+    if let Some(rpcs3) = &app.home.state.rpcs3
+        && !rows.iter().any(|(name, ..)| name == "PS3")
+    {
+        let folder = rpcs3.exe.parent().unwrap_or(&rpcs3.exe);
+        let detail = format!(
+            "{} · {} · from its game list in {}",
+            program(&rpcs3.exe),
+            games("PS3"),
+            folder.display()
+        );
+        rows.push(("PS3".to_string(), detail, rpcs3.exe.clone(), true));
+    }
     for system in &app.home.state.added_systems {
         let detail = format!(
             "{} · {} in {}",
@@ -2983,17 +3021,19 @@ fn emulator_folder_picked(ui: &AppWindow, app: &mut App, dir: &Path) -> Sound {
     let Some((exe, preset)) = emulators::find_in(dir) else {
         app.toasts.show(
             ui,
-            "No emulator JustPlay knows here: pick the folder with PCSX2, Ryujinx, yuzu, Dolphin, DuckStation, PPSSPP or Cemu".into(),
+            "No emulator JustPlay knows here: pick the folder with RPCS3, PCSX2, Ryujinx, yuzu, Dolphin, DuckStation, PPSSPP or Cemu".into(),
         );
         return Sound::Bump;
     };
-    if app
+    let same_exe = |a: &Path| a.to_string_lossy().eq_ignore_ascii_case(&exe.to_string_lossy());
+    let already = app
         .home
         .state
         .added_systems
         .iter()
-        .any(|s| s.emulator == exe)
-    {
+        .any(|s| same_exe(&s.emulator))
+        || app.home.state.rpcs3.as_ref().is_some_and(|r| same_exe(&r.exe));
+    if already {
         app.toasts
             .show(ui, format!("{} is already set up", preset.name));
         show_emulators(app);
@@ -3014,6 +3054,7 @@ fn emulator_folder_picked(ui: &AppWindow, app: &mut App, dir: &Path) -> Sound {
         .iter()
         .map(|s| s.name.as_str())
         .chain(config_systems.iter().map(String::as_str))
+        .chain(app.home.state.rpcs3.as_ref().map(|_| "PS3"))
         .any(|name| name.eq_ignore_ascii_case(preset.system));
     if taken {
         app.toasts.show(
@@ -3025,6 +3066,9 @@ fn emulator_folder_picked(ui: &AppWindow, app: &mut App, dir: &Path) -> Sound {
         );
         return Sound::Bump;
     }
+    if preset.name == emulators::RPCS3 {
+        return rpcs3_picked(ui, app, exe);
+    }
     app.toasts.show(
         ui,
         format!(
@@ -3034,6 +3078,40 @@ fn emulator_folder_picked(ui: &AppWindow, app: &mut App, dir: &Path) -> Sound {
     );
     app.pending_emulator = Some((exe, preset));
     app.add_games.choose_games_folder(preset.system);
+    Sound::Confirm
+}
+
+/// RPCS3 needs no games folder: its games come from its own game list (the games added in
+/// RPCS3) and the games installed into it, so it is saved at once and its PS3 tab appears.
+fn rpcs3_picked(ui: &AppWindow, app: &mut App, exe: PathBuf) -> Sound {
+    app.home.state.rpcs3 = Some(config::Rpcs3Config {
+        exe,
+        hide: Vec::new(),
+        args: emulators::PRESETS
+            .iter()
+            .find(|p| p.name == emulators::RPCS3)
+            .map(|p| p.args.to_string())
+            .unwrap_or_default(),
+    });
+    if let Err(e) = app.home.state.save(&app.state_path) {
+        app.home.state.rpcs3 = None;
+        app.toasts.show(ui, e);
+        return Sound::Bump;
+    }
+    if let Err(e) = reload_library(ui, app) {
+        app.toasts.show(ui, e);
+    }
+    let found = app.home.games.iter().filter(|g| g.platform == "PS3").count();
+    let message = match found {
+        0 => "RPCS3 is set up, but it has no games yet: add them in RPCS3 (File → Add Games), \
+              then Rescan library"
+            .to_string(),
+        1 => "RPCS3 is set up · 1 game in your PS3 tab".to_string(),
+        n => format!("RPCS3 is set up · {n} games in your PS3 tab"),
+    };
+    diag::log(&format!("RPCS3 set up from the Emulators screen: {found} games"));
+    app.toasts.show(ui, message);
+    show_emulators(app);
     Sound::Confirm
 }
 
@@ -3073,7 +3151,11 @@ fn remove_emulator(ui: &AppWindow, app: &mut App, program: &Path) {
     let state = &mut app.home.state;
     let before = state.added_systems.len();
     state.added_systems.retain(|s| s.emulator != program);
-    if state.added_systems.len() == before {
+    let removed_rpcs3 = state.rpcs3.as_ref().is_some_and(|r| r.exe == program);
+    if removed_rpcs3 {
+        state.rpcs3 = None;
+    }
+    if state.added_systems.len() == before && !removed_rpcs3 {
         return;
     }
     if let Err(e) = state.save(&app.state_path) {

@@ -16,3 +16,6 @@
 # Release builds and the downloaded ViGEmBus installer (packaging\build-release.ps1)
 /dist
 /packaging/redist
+
+# Built by build-gnu.ps1 from tools\dlltool-shim\main.rs
+/tools/dlltool-shim/dlltool.exe

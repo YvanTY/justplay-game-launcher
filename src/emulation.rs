@@ -17,12 +17,22 @@ pub struct VirtualPad {
 /// The slot is assigned shortly after plug-in; give up after about 2 s of polls.
 const MAX_SLOT_LOOKUPS: u32 = 250;
 
+fn connect_bus() -> Result<Client, String> {
+    Client::connect().map_err(|e| match e {
+        vigem_client::Error::BusNotFound => "the ViGEmBus driver is not installed".to_string(),
+        other => format!("ViGEmBus error: {other}"),
+    })
+}
+
+/// Whether a virtual Xbox pad can be made at all (the ViGEmBus driver answers). Checked before
+/// a game starts, because once it runs the launcher is hidden and can't show why it failed.
+pub fn driver_ready() -> Result<(), String> {
+    connect_bus().map(drop)
+}
+
 impl VirtualPad {
     pub fn connect() -> Result<VirtualPad, String> {
-        let client = Client::connect().map_err(|e| match e {
-            vigem_client::Error::BusNotFound => "the ViGEmBus driver is not installed".to_string(),
-            other => format!("ViGEmBus error: {other}"),
-        })?;
+        let client = connect_bus()?;
         let mut target = Xbox360Wired::new(client, TargetId::XBOX360_WIRED);
         target
             .plugin()

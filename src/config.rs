@@ -89,11 +89,12 @@ pub struct PcGame {
     pub xinput: bool,
 }
 
-#[derive(Debug, Deserialize)]
+/// Also the shape of RPCS3 set up from the launcher, which state.json stores.
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rpcs3Config {
     pub exe: PathBuf,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hide: Vec<String>,
     #[serde(default = "default_rpcs3_args")]
     pub args: String,

@@ -75,6 +75,11 @@ cargo build --release
 .\target\release\game-launcher.exe
 ```
 
+Without the Visual Studio C++ build tools (a multi-GB download), `.\build-gnu.ps1` builds
+with Rust's GNU toolchain instead (`rustup toolchain install stable-x86_64-pc-windows-gnu`):
+it runs the tests and writes `target\x86_64-pc-windows-gnu\release\game-launcher.exe`. That
+exe has no icon; `.\tools\copy-exe-resources.ps1` copies it from a released `JustPlay.exe`.
+
 SDL3 is included in `vendor/` and copied next to the executable by the build.
 `.\packaging\build-release.ps1` builds both downloads into `dist\` (needs
 [Inno Setup 6](https://jrsoftware.org/isinfo.php) for the installer).
