@@ -140,6 +140,19 @@ impl Home {
         tab.games.get(tab.focus).copied()
     }
 
+    /// The game switcher's list: the running game first, then the others in the Home tab's
+    /// order (recently played first). Games whose files are missing are left out.
+    pub fn switcher_games(&self) -> Vec<usize> {
+        let mut games: Vec<usize> = self.running.into_iter().collect();
+        let order = self.tabs.first().map(|tab| tab.games.clone()).unwrap_or_default();
+        games.extend(
+            order
+                .into_iter()
+                .filter(|&game| Some(game) != self.running && self.games[game].missing.is_none()),
+        );
+        games
+    }
+
     pub fn sheet_items(&self) -> Vec<SheetItem> {
         let Some(game) = self.sheet.as_ref().map(|s| s.game) else {
             return Vec::new();

@@ -3,7 +3,7 @@ use std::{env, fs, path::PathBuf};
 fn main() {
     slint_build::compile("ui/app.slint").expect("Slint UI failed to compile");
     embed_icon();
-    bundle_vigembus();
+    bundle_drivers();
 
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let sdl_dir = manifest_dir
@@ -29,27 +29,30 @@ fn main() {
     }
 }
 
-/// Builds the ViGEmBus driver installer into the exe when packaging\redist has it (the release
-/// script downloads it there), so the launcher can install the driver without a download.
-/// Without it the launcher downloads the installer when it is needed.
-fn bundle_vigembus() {
-    const INSTALLER: &str = "ViGEmBus_1.22.0_x64_x86_arm64.exe";
-    println!("cargo::rustc-check-cfg=cfg(bundled_vigembus)");
+/// Builds the driver installers (ViGEmBus, HidHide) into the exe when packaging\redist has them
+/// (the release script downloads them there), so the launcher can install them without a
+/// download. Without one, the launcher downloads that installer when it is needed.
+fn bundle_drivers() {
     // A directory is watched for any change inside it; packaging always exists.
     println!("cargo:rerun-if-changed=packaging");
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
-    let installer = manifest_dir.join("packaging").join("redist").join(INSTALLER);
-    if installer.is_file() {
-        println!("cargo:rustc-cfg=bundled_vigembus");
-        println!("cargo:rustc-env=JUSTPLAY_VIGEMBUS={}", installer.display());
-    } else {
-        println!(
-            "cargo:warning=packaging/redist/{INSTALLER} not found; the launcher will download \
-             the ViGEmBus driver when it is needed instead of carrying it"
-        );
+    for (installer, cfg, var) in [
+        ("ViGEmBus_1.22.0_x64_x86_arm64.exe", "bundled_vigembus", "JUSTPLAY_VIGEMBUS"),
+        ("HidHide_1.5.230_x64.exe", "bundled_hidhide", "JUSTPLAY_HIDHIDE"),
+    ] {
+        println!("cargo::rustc-check-cfg=cfg({cfg})");
+        let path = manifest_dir.join("packaging").join("redist").join(installer);
+        if path.is_file() {
+            println!("cargo:rustc-cfg={cfg}");
+            println!("cargo:rustc-env={var}={}", path.display());
+        } else {
+            println!(
+                "cargo:warning=packaging/redist/{installer} not found; the launcher will \
+                 download it when it is needed instead of carrying it"
+            );
+        }
     }
 }
-
 /// Compiles assets/icon.ico and the version details into a Windows resource and links it, so
 /// Explorer, the taskbar, shortcuts and Task Manager show the launcher's icon and name. A missing
 /// resource compiler only costs those, not the build.

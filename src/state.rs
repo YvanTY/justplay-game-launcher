@@ -65,6 +65,11 @@ pub struct Settings {
     pub music_volume: u8,
     /// How much darker the background art is drawn (0: as it is).
     pub background_dim: u8,
+    /// A virtual Xbox controller for every pad whenever the launcher runs, so games started
+    /// elsewhere (Steam, the desktop) get one too.
+    pub always_xbox: bool,
+    /// While a pad is emulated, other apps see only its Xbox twin (HidHide).
+    pub hide_real: bool,
 }
 
 impl Default for Settings {
@@ -73,6 +78,8 @@ impl Default for Settings {
             sound_volume: 80,
             music_volume: 60,
             background_dim: 0,
+            always_xbox: false,
+            hide_real: false,
         }
     }
 }

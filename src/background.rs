@@ -86,7 +86,7 @@ pub enum Event {
         picked: bool,
     },
     /// The ViGEmBus driver's installer finished.
-    DriverInstalled(Result<crate::driver::Installed, String>),
+    DriverInstalled(crate::driver::Driver, Result<crate::driver::Installed, String>),
 }
 
 /// Music from a game's store trailer: (game id, title, Steam app if known, art folder).
@@ -848,18 +848,19 @@ pub fn spawn_update_check(notifier: Notifier) {
     }
 }
 
-/// Installs the ViGEmBus driver: Windows' permission prompt, then the installer's own window.
-pub fn spawn_driver_install(notifier: Notifier) {
+/// Installs a driver: Windows' permission prompt, then the installer's own window.
+pub fn spawn_driver_install(notifier: Notifier, driver: crate::driver::Driver) {
     let spawned = std::thread::Builder::new()
         .name("driver-install".into())
         .spawn({
             let notifier = notifier.clone();
-            move || notifier.send(Event::DriverInstalled(crate::driver::install()))
+            move || notifier.send(Event::DriverInstalled(driver, crate::driver::install(driver)))
         });
     if let Err(e) = spawned {
-        notifier.send(Event::DriverInstalled(Err(format!(
-            "the installer could not start: {e}"
-        ))));
+        notifier.send(Event::DriverInstalled(
+            driver,
+            Err(format!("the installer could not start: {e}")),
+        ));
     }
 }
 

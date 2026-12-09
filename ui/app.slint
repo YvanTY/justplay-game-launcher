@@ -5,7 +5,7 @@ export enum Action { up, down, left, right, confirm, back, options, tab-prev, ta
 export enum Zone { tabs, icons, actions, recent }
 
 // What a mouse click landed on; main.rs turns it into the same steps a controller would take.
-export enum Target { none, tab, gear, tile, play, more, recent, sheet-item, sheet-outside, dismiss, panel-tile, power-item, settings-row, settings-step, remap-row, hold-exit, add-row, art-thumb, remap-button, controller-mode, remap-command, keyboard-key, ask-quit, quit-choice, pad-chip, pad-move }
+export enum Target { none, tab, gear, tile, play, more, recent, sheet-item, sheet-outside, dismiss, panel-tile, power-item, settings-row, settings-step, remap-row, hold-exit, add-row, art-thumb, remap-button, controller-mode, remap-command, keyboard-key, ask-quit, quit-choice, pad-chip, pad-move, switch-item }
 
 // Mouse input for the whole window. The pointer only shows while the mouse is being used.
 export global Mouse {
@@ -709,6 +709,11 @@ export component AppWindow inherits Window {
     // "Set up Xbox controller support?" (0 Install, 1 Play without it).
     in property <int> dialog-index;
     in property <bool> dialog-is-driver;
+    // The game switcher (Guide button): its games, the one selected, and whether the first
+    // is the game running now.
+    in property <[Tile]> switch-items;
+    in property <int> switch-index;
+    in property <bool> switch-has-running;
     // Connected controllers (home battery badges, Controllers screen chips) and the one shown.
     in property <[PadView]> pad-views;
     in property <int> pad-index;
@@ -777,6 +782,7 @@ export component AppWindow inherits Window {
     callback action(Action);
     callback notify(string);
     callback home-combo();
+    callback guide-button();
     // Controllers-screen data waits in a channel; this tells the app to read it.
     callback controller-event();
     callback back-released();
@@ -1361,13 +1367,14 @@ export component AppWindow inherits Window {
     }
 
     if overlay == 3: Rectangle {
-        property <[string]> labels: ["UI sounds volume", "Music volume", "Background dimming", "Launcher screen", "Games play on", "Game sound"];
+        property <[string]> labels: ["UI sounds volume", "Music volume", "Background dimming", "Launcher screen", "Games play on", "Game sound", "Xbox controller for all games", "Hide the real controller"];
+        property <length> pitch: 84 * u;
         Hit { }
 
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         width: 1100 * u;
-        height: 842 * u;
+        height: 140 * u + labels.length * pitch + 90 * u;
         border-radius: 24 * u;
         background: #0f1522f7;
         border-width: 1px;
@@ -1383,9 +1390,9 @@ export component AppWindow inherits Window {
 
         for label[i] in labels: Rectangle {
             x: 40 * u;
-            y: 140 * u + i * 96 * u;
+            y: 140 * u + i * pitch;
             width: parent.width - 80 * u;
-            height: 80 * u;
+            height: pitch - 12 * u;
             border-radius: 16 * u;
             background: i == settings-index ? #ffffff1f : transparent;
             Hit {
@@ -2376,6 +2383,127 @@ export component AppWindow inherits Window {
                     target: Target.quit-choice;
                     a: i;
                 }
+            }
+        }
+    }
+
+    // --- Game switcher (Guide button) ---
+    if overlay == 8: Rectangle {
+        property <int> rows: 7;
+        property <length> pitch: 92 * u;
+        // The rows shown scroll so the selected one stays in view.
+        property <int> first: max(0, min(switch-index - 3, switch-items.length - rows));
+        background: #00000080;
+        Hit {
+            target: Target.dismiss;
+        }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 820 * u;
+            height: 150 * u + min(rows, switch-items.length) * pitch + 70 * u;
+            border-radius: 24 * u;
+            background: #0f1522f2;
+            border-width: 1px;
+            border-color: #ffffff1a;
+            drop-shadow-blur: 60 * u;
+            drop-shadow-color: #000000a0;
+            clip: true;
+            Hit { }
+
+            Text {
+                x: 44 * u;
+                y: 40 * u;
+                text: "Switch game";
+                font-size: 38 * u;
+                font-weight: 600;
+                color: white;
+            }
+
+            for item[i] in switch-items: Rectangle {
+                property <bool> focused: i == switch-index;
+                visible: i >= first && i < first + rows;
+                x: 28 * u;
+                y: 120 * u + (i - first) * pitch;
+                width: parent.width - 56 * u;
+                height: pitch - 12 * u;
+                border-radius: 16 * u;
+                background: focused ? #ffffff24 : row-hit.has-hover && Mouse.visible ? #ffffff12 : transparent;
+                border-width: focused ? 2px : 0;
+                border-color: #2d8cff;
+                row-hit := Hit {
+                    target: Target.switch-item;
+                    a: i;
+                }
+
+                Rectangle {
+                    x: 14 * u;
+                    y: (parent.height - self.height) / 2;
+                    width: 62 * u;
+                    height: 62 * u;
+                    border-radius: 12 * u;
+                    clip: true;
+                    background: item.color;
+                    if item.has-icon: Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: item.icon;
+                        image-fit: cover;
+                    }
+                    if !item.has-icon: Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: "\u{E7FC}";
+                        font-family: "Segoe MDL2 Assets";
+                        font-size: 26 * u;
+                        color: #ffffffcc;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    x: 96 * u;
+                    width: parent.width - 96 * u - (playing.visible ? playing.width + 30 * u : 20 * u);
+                    height: parent.height;
+                    text: item.title;
+                    overflow: elide;
+                    font-size: 28 * u;
+                    font-weight: focused ? 600 : 400;
+                    color: white;
+                    vertical-alignment: center;
+                }
+
+                playing := Rectangle {
+                    visible: i == 0 && switch-has-running;
+                    x: parent.width - self.width - 20 * u;
+                    y: (parent.height - self.height) / 2;
+                    width: playing-text.preferred-width + 28 * u;
+                    height: 38 * u;
+                    border-radius: self.height / 2;
+                    background: #2d8cff;
+                    playing-text := Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: "Playing";
+                        font-size: 20 * u;
+                        font-weight: 600;
+                        color: white;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            Text {
+                x: 44 * u;
+                y: parent.height - 56 * u;
+                text: switch-has-running
+                    ? "A to switch (the game playing closes)  ·  B to go back"
+                    : "A to play  ·  B to go back";
+                font-size: 22 * u;
+                color: #ffffff80;
             }
         }
     }

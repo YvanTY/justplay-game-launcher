@@ -18,18 +18,23 @@ function Invoke-Tool([string]$what, [scriptblock]$command) {
 $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
 Write-Host "JustPlay $version"
 
-# The ViGEmBus driver installer: built into JustPlay.exe (build.rs embeds it, so the launcher
-# can install the driver itself) and offered by the Setup when the driver is missing.
-$vigem = Join-Path $root 'packaging\redist\ViGEmBus_1.22.0_x64_x86_arm64.exe'
-if (-not (Test-Path $vigem)) {
-  New-Item -ItemType Directory -Force (Split-Path $vigem) | Out-Null
-  Invoke-Tool 'ViGEmBus download' {
-    gh release download v1.22.0 -R nefarius/ViGEmBus -p 'ViGEmBus_1.22.0_x64_x86_arm64.exe' -D (Split-Path $vigem)
+# The driver installers, built into JustPlay.exe (build.rs embeds them, so the launcher can
+# install them itself): ViGEmBus (virtual Xbox controller) and HidHide (hides the real
+# controller while it is emulated). Both must carry Nefarius' valid signature.
+foreach ($driver in @(
+    @{ Name = 'ViGEmBus'; Tag = 'v1.22.0'; Repo = 'nefarius/ViGEmBus'; File = 'ViGEmBus_1.22.0_x64_x86_arm64.exe' },
+    @{ Name = 'HidHide'; Tag = 'v1.5.230.0'; Repo = 'nefarius/HidHide'; File = 'HidHide_1.5.230_x64.exe' })) {
+  $installer = Join-Path $root "packaging\redist\$($driver.File)"
+  if (-not (Test-Path $installer)) {
+    New-Item -ItemType Directory -Force (Split-Path $installer) | Out-Null
+    Invoke-Tool "$($driver.Name) download" {
+      gh release download $driver.Tag -R $driver.Repo -p $driver.File -D (Split-Path $installer)
+    }
   }
-}
-$signature = Get-AuthenticodeSignature $vigem
-if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Nefarius') {
-  throw "ViGEmBus installer signature is not valid: $($signature.Status)"
+  $signature = Get-AuthenticodeSignature $installer
+  if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Nefarius') {
+    throw "$($driver.Name) installer signature is not valid: $($signature.Status)"
+  }
 }
 
 if ($Gnu) {
@@ -51,8 +56,9 @@ if ($ResourcesFrom) {
 }
 Copy-Item LICENSE (Join-Path $stage 'LICENSE.txt')
 Copy-Item packaging\README.txt $stage
-# ViGEmBus is built into JustPlay.exe: its license goes with it.
+# ViGEmBus and HidHide are built into JustPlay.exe: their licenses go with it.
 Copy-Item packaging\ViGEmBus-LICENSE.txt $stage
+Copy-Item packaging\HidHide-LICENSE.txt $stage
 
 # Notices for what is built into JustPlay.exe and shipped beside it.
 $notices = New-Object System.Collections.Generic.List[string]

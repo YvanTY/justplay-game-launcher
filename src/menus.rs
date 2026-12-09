@@ -19,6 +19,8 @@ pub enum Overlay {
     /// "Set up Xbox controller support?": Play on a game that needs the ViGEmBus driver
     /// while it is missing.
     Driver,
+    /// The game switcher (Guide button): the running game and the others, to resume or switch.
+    Switcher,
 }
 
 /// Quick panel tiles, laid out two per row.
@@ -67,15 +69,19 @@ pub enum Setting {
     LauncherScreen,
     GameScreen,
     GameSound,
+    AlwaysXbox,
+    HideController,
 }
 
-pub const SETTINGS: [Setting; 6] = [
+pub const SETTINGS: [Setting; 8] = [
     Setting::SoundVolume,
     Setting::MusicVolume,
     Setting::BackgroundDim,
     Setting::LauncherScreen,
     Setting::GameScreen,
     Setting::GameSound,
+    Setting::AlwaysXbox,
+    Setting::HideController,
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -94,6 +100,10 @@ pub enum MenuEffect {
     /// "Set up Xbox controller support?" answered: install the driver, or play without it.
     InstallDriver,
     PlayWithoutDriver,
+    /// The switcher's game at this place in its list was chosen.
+    SwitchTo(usize),
+    /// The switcher was closed without choosing (B, or Guide again).
+    LeaveSwitcher,
 }
 
 pub struct Menus {
@@ -104,6 +114,9 @@ pub struct Menus {
     /// The two-button dialogs: "Quit JustPlay?" (0 Quit, 1 Cancel) and "Set up Xbox
     /// controller support?" (0 Install, 1 Play without it).
     pub dialog_focus: usize,
+    pub switcher_focus: usize,
+    /// How many games the switcher lists.
+    pub switcher_len: usize,
 }
 
 impl Menus {
@@ -114,7 +127,36 @@ impl Menus {
             power_focus: 0,
             settings_focus: 0,
             dialog_focus: 1,
+            switcher_focus: 0,
+            switcher_len: 0,
         }
+    }
+
+    /// Opens the game switcher over len games, the first one selected.
+    pub fn open_switcher(&mut self, len: usize) {
+        self.overlay = Overlay::Switcher;
+        self.switcher_len = len;
+        self.switcher_focus = 0;
+    }
+
+    fn handle_switcher(&mut self, action: Action) -> Vec<MenuEffect> {
+        let last = self.switcher_len.saturating_sub(1);
+        match action {
+            Action::Up | Action::Left => self.switcher_focus = self.switcher_focus.saturating_sub(1),
+            Action::Down | Action::Right => self.switcher_focus = (self.switcher_focus + 1).min(last),
+            Action::PagePrev => self.switcher_focus = 0,
+            Action::PageNext => self.switcher_focus = last,
+            Action::Back => {
+                self.overlay = Overlay::None;
+                return vec![MenuEffect::LeaveSwitcher];
+            }
+            Action::Confirm if self.switcher_len > 0 => {
+                self.overlay = Overlay::None;
+                return vec![MenuEffect::SwitchTo(self.switcher_focus)];
+            }
+            _ => {}
+        }
+        Vec::new()
     }
 
     /// Asks before quitting. Cancel is selected: B is often pressed by reflex, so B then A
@@ -161,6 +203,9 @@ impl Menus {
     }
 
     pub fn handle(&mut self, action: Action) -> Vec<MenuEffect> {
+        if action == Action::Menu && self.overlay == Overlay::Switcher {
+            return Vec::new();
+        }
         if action == Action::Menu {
             // The Menu button toggles the panel from anywhere in it.
             self.overlay = if self.overlay == Overlay::None {
@@ -176,6 +221,7 @@ impl Menus {
             Overlay::Power => self.handle_power(action),
             Overlay::Settings => self.handle_settings(action),
             Overlay::Quit => self.handle_dialog(action, Some(MenuEffect::Exit), None),
+            Overlay::Switcher => self.handle_switcher(action),
             Overlay::Driver => self.handle_dialog(
                 action,
                 Some(MenuEffect::InstallDriver),
@@ -379,6 +425,29 @@ mod tests {
         menus.ask_driver();
         assert!(menus.handle(Action::Back).is_empty());
         assert_eq!(menus.overlay, Overlay::None);
+    }
+
+    #[test]
+    fn the_switcher_moves_chooses_and_leaves() {
+        let mut menus = Menus::new();
+        menus.open_switcher(3);
+        assert_eq!(menus.overlay, Overlay::Switcher);
+        menus.handle(Action::Up);
+        assert_eq!(menus.switcher_focus, 0);
+        menus.handle(Action::Down);
+        menus.handle(Action::Down);
+        menus.handle(Action::Down);
+        assert_eq!(menus.switcher_focus, 2);
+        // Menu doesn't swap the switcher for the quick panel.
+        assert!(menus.handle(Action::Menu).is_empty());
+        assert_eq!(menus.overlay, Overlay::Switcher);
+        assert_eq!(menus.handle(Action::Confirm), vec![MenuEffect::SwitchTo(2)]);
+        assert_eq!(menus.overlay, Overlay::None);
+        menus.open_switcher(3);
+        assert_eq!(menus.handle(Action::Back), vec![MenuEffect::LeaveSwitcher]);
+        assert_eq!(menus.overlay, Overlay::None);
+        menus.open_switcher(0);
+        assert!(menus.handle(Action::Confirm).is_empty());
     }
 
     #[test]

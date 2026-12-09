@@ -1,54 +1,111 @@
-//! Installs the ViGEmBus driver (the virtual Xbox controller) from inside the launcher, so the
-//! portable download needs nothing else. The official signed installer is built into the exe
-//! when packaging\redist holds it (build.rs); otherwise it is downloaded from its GitHub
-//! release. Either way its SHA-256 must match the release's before it runs, elevated (Windows
-//! asks for permission once).
+//! Installs the drivers the launcher's controller features need, from inside the launcher, so
+//! the portable download needs nothing else: ViGEmBus (the virtual Xbox controller) and HidHide
+//! (hides the real controller from other apps while it is emulated). The official signed
+//! installers are built into the exe when packaging\redist holds them (build.rs); otherwise
+//! they are downloaded from their GitHub releases. Either way an installer's SHA-256 must match
+//! the release's before it runs, elevated (Windows asks for permission once).
 
 use std::borrow::Cow;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-pub const INSTALLER_NAME: &str = "ViGEmBus_1.22.0_x64_x86_arm64.exe";
-#[cfg(not(bundled_vigembus))]
-const INSTALLER_URL: &str =
-    "https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe";
-/// SHA-256 of the v1.22.0 installer, signed by Nefarius Software Solutions e.U.
-const INSTALLER_SHA256: &str = "89220a7865076b342892f98865f3499fb7c4cfd673159e89d352c360fd014c6a";
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Driver {
+    ViGEmBus,
+    HidHide,
+}
 
-#[cfg(bundled_vigembus)]
-static BUNDLED: &[u8] = include_bytes!(env!("JUSTPLAY_VIGEMBUS"));
+impl Driver {
+    pub fn installer_name(self) -> &'static str {
+        match self {
+            Driver::ViGEmBus => "ViGEmBus_1.22.0_x64_x86_arm64.exe",
+            Driver::HidHide => "HidHide_1.5.230_x64.exe",
+        }
+    }
+
+    #[allow(dead_code)]
+    fn url(self) -> &'static str {
+        match self {
+            Driver::ViGEmBus => {
+                "https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe"
+            }
+            Driver::HidHide => {
+                "https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe"
+            }
+        }
+    }
+
+    /// SHA-256 of the installer, signed by Nefarius Software Solutions e.U.
+    fn sha256(self) -> &'static str {
+        match self {
+            Driver::ViGEmBus => "89220a7865076b342892f98865f3499fb7c4cfd673159e89d352c360fd014c6a",
+            Driver::HidHide => "f4bbbcb82e6258641b887c74bc81c4c5f66e4aa811808dfc304347687b7605f6",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Driver::ViGEmBus => "ViGEmBus",
+            Driver::HidHide => "HidHide",
+        }
+    }
+
+    fn ready(self) -> bool {
+        match self {
+            Driver::ViGEmBus => crate::emulation::driver_ready().is_ok(),
+            Driver::HidHide => crate::hidhide::installed(),
+        }
+    }
+
+    fn installer(self) -> Result<Cow<'static, [u8]>, String> {
+        let bundled: Option<&'static [u8]> = match self {
+            #[cfg(bundled_vigembus)]
+            Driver::ViGEmBus => Some(include_bytes!(env!("JUSTPLAY_VIGEMBUS")).as_slice()),
+            #[cfg(bundled_hidhide)]
+            Driver::HidHide => Some(include_bytes!(env!("JUSTPLAY_HIDHIDE")).as_slice()),
+            #[allow(unreachable_patterns)]
+            _ => None,
+        };
+        match bundled {
+            Some(bytes) => Ok(Cow::Borrowed(bytes)),
+            None => crate::net::get(self.url())
+                .map(Cow::Owned)
+                .map_err(|e| format!("could not download {}: {e}", self.name())),
+        }
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Installed {
-    /// The driver answers: the virtual pad works now.
+    /// The driver answers: it works now.
     Ready,
     /// The installer finished but the driver only starts after a restart.
     NeedsRestart,
 }
 
 /// Runs the installer and waits for it and the driver. Blocks: call it off the UI thread.
-pub fn install() -> Result<Installed, String> {
-    let bytes = installer()?;
-    if sha256_hex(&bytes) != INSTALLER_SHA256 {
-        return Err("the driver installer is not the expected file".into());
+pub fn install(driver: Driver) -> Result<Installed, String> {
+    let bytes = driver.installer()?;
+    if sha256_hex(&bytes) != driver.sha256() {
+        return Err(format!("the {} installer is not the expected file", driver.name()));
     }
     let dir = std::env::temp_dir().join("JustPlay");
     std::fs::create_dir_all(&dir).map_err(|e| format!("could not save the installer: {e}"))?;
-    let path = dir.join(INSTALLER_NAME);
+    let path = dir.join(driver.installer_name());
     std::fs::write(&path, &bytes).map_err(|e| format!("could not save the installer: {e}"))?;
     let result = run_elevated(&path, "/passive /norestart");
     let _ = std::fs::remove_file(&path);
     let code = result?;
-    crate::diag::log(&format!("ViGEmBus installer exited with {code}"));
+    crate::diag::log(&format!("{} installer exited with {code}", driver.name()));
     // 3010: installed, Windows wants a restart. 1641: a restart was started.
     let restart = code == 3010 || code == 1641;
     if code != 0 && !restart {
-        return Err(format!("the driver installer failed (code {code})"));
+        return Err(format!("the {} installer failed (code {code})", driver.name()));
     }
     // The service may take a moment to start after the installer exits.
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        if crate::emulation::driver_ready().is_ok() {
+        if driver.ready() {
             return Ok(Installed::Ready);
         }
         if Instant::now() >= deadline {
@@ -57,20 +114,6 @@ pub fn install() -> Result<Installed, String> {
         std::thread::sleep(Duration::from_millis(500));
     }
 }
-
-fn installer() -> Result<Cow<'static, [u8]>, String> {
-    #[cfg(bundled_vigembus)]
-    {
-        Ok(Cow::Borrowed(BUNDLED))
-    }
-    #[cfg(not(bundled_vigembus))]
-    {
-        crate::net::get(INSTALLER_URL)
-            .map(Cow::Owned)
-            .map_err(|e| format!("could not download the driver: {e}"))
-    }
-}
-
 /// Starts `exe` as administrator (the Windows permission prompt) and returns its exit code.
 fn run_elevated(exe: &Path, args: &str) -> Result<u32, String> {
     use std::os::windows::ffi::OsStrExt;
@@ -205,9 +248,20 @@ mod tests {
         );
     }
 
-    #[cfg(bundled_vigembus)]
     #[test]
-    fn the_bundled_installer_is_the_signed_release() {
-        assert_eq!(sha256_hex(BUNDLED), INSTALLER_SHA256);
+    fn the_bundled_installers_are_the_signed_releases() {
+        for driver in [Driver::ViGEmBus, Driver::HidHide] {
+            let bundled = match driver {
+                #[cfg(bundled_vigembus)]
+                Driver::ViGEmBus => true,
+                #[cfg(bundled_hidhide)]
+                Driver::HidHide => true,
+                #[allow(unreachable_patterns)]
+                _ => false,
+            };
+            if bundled {
+                assert_eq!(sha256_hex(&driver.installer().unwrap()), driver.sha256());
+            }
+        }
     }
 }

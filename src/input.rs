@@ -18,6 +18,8 @@ pub enum InputEvent {
     Notice(String),
     /// Start + Select held: bring the launcher back over (or send it behind) a running game.
     HomeCombo,
+    /// The Guide (Xbox / PS) button was pressed: the game switcher.
+    Guide,
     /// The connected controllers changed (for the Controllers screen).
     Pads(Vec<PadInfo>),
     /// The pad shown in the Controllers screen (bit i = controllers::ALL[i]): the inputs held
@@ -136,17 +138,51 @@ pub static IN_GAME: AtomicBool = AtomicBool::new(false);
 /// Which pads get a virtual Xbox twin while the current game runs (a `Translate` as u8).
 static TRANSLATION: AtomicU8 = AtomicU8::new(0);
 
+/// Keeps a virtual Xbox twin plugged in for every non-Xbox pad whenever no launcher game says
+/// otherwise, for games started outside the launcher.
+static ALWAYS_XBOX: AtomicBool = AtomicBool::new(false);
+/// Hides each emulated pad from other apps (HidHide), so only its Xbox twin is seen.
+static HIDE_REAL: AtomicBool = AtomicBool::new(false);
+
 pub fn set_translation(mode: Translate) {
     TRANSLATION.store(mode as u8, Ordering::Relaxed);
+}
+
+pub fn set_always_xbox(on: bool) {
+    ALWAYS_XBOX.store(on, Ordering::Relaxed);
+}
+
+pub fn set_hide_real(on: bool) {
+    HIDE_REAL.store(on, Ordering::Relaxed);
 }
 
 fn translation() -> Translate {
     match TRANSLATION.load(Ordering::Relaxed) {
         1 => Translate::AllPads,
         2 => Translate::ExceptPlayStation,
+        _ if ALWAYS_XBOX.load(Ordering::Relaxed) => Translate::AllPads,
         _ => Translate::Off,
     }
 }
+
+/// The launcher's own window is the one in front: the pads drive its menus, not a game.
+pub fn launcher_in_front() -> bool {
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    // SAFETY: plain queries; a null window gives process id 0.
+    unsafe {
+        let window = GetForegroundWindow();
+        if window.is_null() {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(window, &mut pid);
+        pid == GetCurrentProcessId()
+    }
+}
+
+/// How often hiding a pad is retried after it failed (HidHide missing, for one).
+const HIDE_RETRY: Duration = Duration::from_secs(10);
 
 const POLL_INTERVAL: Duration = Duration::from_millis(8);
 const IN_GAME_POLL_INTERVAL: Duration = Duration::from_millis(33);
@@ -220,6 +256,8 @@ fn run(emit: impl Fn(InputEvent)) {
         held_at_open: HashMap::new(),
         virtual_pads: HashMap::new(),
         emulation_failed: false,
+        hidden: HashMap::new(),
+        hide_retry_at: Instant::now(),
         own_pads: HashSet::new(),
         last_emulation_error: String::new(),
         guids: HashMap::new(),
@@ -289,6 +327,9 @@ struct Pads<F: Fn(InputEvent)> {
     virtual_pads: HashMap<u32, VirtualPad>,
     /// Set after a failed attempt so it isn't retried every poll; cleared when emulation stops.
     emulation_failed: bool,
+    /// Pads hidden from other apps while emulated: SDL id → device instance id.
+    hidden: HashMap<u32, String>,
+    hide_retry_at: Instant,
     /// The launcher's own virtual pad as SDL sees it. Never opened, so its input is ignored
     /// (otherwise every press, including the home combo, would arrive twice).
     own_pads: HashSet<u32>,
@@ -401,6 +442,13 @@ impl<F: Fn(InputEvent)> Pads<F> {
                         b.which.0,
                         if b.down { "down" } else { "up" }
                     ));
+                }
+                if button == SDL_GAMEPAD_BUTTON_GUIDE {
+                    if b.down {
+                        diag::log(&format!("pad {} guide button", b.which.0));
+                        (self.emit)(InputEvent::Guide);
+                    }
+                    return;
                 }
                 if button == SDL_GAMEPAD_BUTTON_BACK || button == SDL_GAMEPAD_BUTTON_START {
                     self.combo_button(b.which.0, button == SDL_GAMEPAD_BUTTON_START, b.down);
@@ -610,6 +658,7 @@ impl<F: Fn(InputEvent)> Pads<F> {
                 diag::log("virtual Xbox pads unplugged");
             }
             self.emulation_failed = false;
+            self.update_hiding();
             return;
         }
         let mut sources: Vec<(u32, *mut SDL_Gamepad)> = self
@@ -648,10 +697,11 @@ impl<F: Fn(InputEvent)> Pads<F> {
             }
         }
         self.claim_own_pads();
+        self.update_hiding();
 
-        // While the launcher is on screen over the game, the game gets neutral pads so menu
-        // navigation doesn't also move things in the game.
-        let playing = IN_GAME.load(Ordering::Relaxed);
+        // While the launcher is in front, games get neutral pads so menu navigation doesn't
+        // also move things in them.
+        let playing = !launcher_in_front();
         for (id, source) in sources {
             let Some(virtual_pad) = self.virtual_pads.get_mut(&id) else {
                 continue;
@@ -664,6 +714,9 @@ impl<F: Fn(InputEvent)> Pads<F> {
                 if let Some(guid) = self.guids.get(&id) {
                     apply_remaps(&mut report, guid, source);
                 }
+                // Guide opens the launcher's game switcher; passed on, it would also open
+                // Windows' Game Bar or Steam.
+                report.buttons.raw &= !vigem_client::XButtons::GUIDE;
                 report
             } else {
                 emulation::report(|_| false, |_| 0)
@@ -673,6 +726,57 @@ impl<F: Fn(InputEvent)> Pads<F> {
             {
                 diag::log(&e);
                 self.last_emulation_error = e;
+            }
+        }
+    }
+
+    /// While the setting is on, each pad with a virtual twin is hidden from other apps; the
+    /// others (and all of them when it is off) are shown again.
+    fn update_hiding(&mut self) {
+        let wanted: Vec<u32> = if HIDE_REAL.load(Ordering::Relaxed) {
+            self.virtual_pads.keys().copied().collect()
+        } else {
+            Vec::new()
+        };
+        let gone: Vec<u32> = self
+            .hidden
+            .keys()
+            .filter(|id| !wanted.contains(id))
+            .copied()
+            .collect();
+        for id in gone {
+            if let Some(instance) = self.hidden.remove(&id)
+                && let Err(e) = crate::hidhide::unhide(&instance)
+            {
+                diag::log(&format!("could not show pad {id} to other apps again: {e}"));
+            }
+        }
+        let missing: Vec<u32> = wanted
+            .into_iter()
+            .filter(|id| !self.hidden.contains_key(id))
+            .collect();
+        if missing.is_empty() || Instant::now() < self.hide_retry_at {
+            return;
+        }
+        for id in missing {
+            let Some(&pad) = self.gamepads.get(&id) else {
+                continue;
+            };
+            let path = cstr_or_empty(unsafe { SDL_GetGamepadPath(pad) });
+            let Some(instance) = crate::hidhide::instance_id(&path) else {
+                diag::log(&format!("pad {id} can't be hidden: no HID device for {path:?}"));
+                // Not retried: the pad's path won't change.
+                self.hidden.insert(id, String::new());
+                continue;
+            };
+            match crate::hidhide::hide(&instance) {
+                Ok(()) => {
+                    self.hidden.insert(id, instance);
+                }
+                Err(e) => {
+                    diag::log(&format!("pad {id} can't be hidden: {e}"));
+                    self.hide_retry_at = Instant::now() + HIDE_RETRY;
+                }
             }
         }
     }

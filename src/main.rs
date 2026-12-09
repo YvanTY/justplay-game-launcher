@@ -12,6 +12,7 @@ mod display;
 mod driver;
 mod emulation;
 mod emulators;
+mod hidhide;
 mod home;
 mod input;
 mod keyboard;
@@ -45,6 +46,7 @@ use slint::{Color, Image, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use audio::{Audio, Sound};
 use background::{ArtJob, ArtOutcome};
+use driver::Driver;
 use emulation::Translate;
 use home::{Effect, Home, NavState, SheetItem};
 use input::{InputEvent, PadInfo};
@@ -181,6 +183,10 @@ struct App {
     driver_installing: bool,
     /// Games (by id) chosen to play without the driver this session: not asked again.
     without_driver: HashSet<String>,
+    /// The game switcher's games (Home order, the running game first).
+    switcher: Vec<usize>,
+    /// Chosen in the switcher while another game ran: started once that one has closed.
+    switch_to: Option<usize>,
     /// Looks every hour whether the daily update check is due.
     update_timer: Timer,
     /// Games whose trailer music was queued this session.
@@ -315,6 +321,8 @@ fn main() -> Result<(), slint::PlatformError> {
         driver_for: None,
         driver_installing: false,
         without_driver: HashSet::new(),
+        switcher: Vec::new(),
+        switch_to: None,
         update_timer: Timer::default(),
         music_queued: HashSet::new(),
         music_picking: HashSet::new(),
@@ -433,6 +441,11 @@ fn main() -> Result<(), slint::PlatformError> {
         let app = app.clone();
         move || home_combo(&weak.unwrap(), &mut app.borrow_mut())
     });
+    ui.on_guide_button({
+        let weak = ui.as_weak();
+        let app = app.clone();
+        move || guide_button(&weak.unwrap(), &mut app.borrow_mut())
+    });
     ui.on_game_ended({
         let weak = ui.as_weak();
         let app = app.clone();
@@ -463,6 +476,11 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // The player order chosen on the Controllers screen, before the first pad is listed.
     input::set_pad_order(app.borrow().home.state.pad_order.clone());
+    // A controller a crashed launcher left hidden from other apps is shown again first.
+    hidhide::unhide_all();
+    let settings = app.borrow().home.state.settings;
+    input::set_always_xbox(settings.always_xbox);
+    input::set_hide_real(settings.hide_real);
     input::spawn(move |event| {
         let weak = weak.clone();
         // Controllers-screen events carry data Slint callbacks can't, so they queue in a channel
@@ -485,6 +503,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 Some(InputEvent::Action(action)) => ui.invoke_pad_action(action),
                 Some(InputEvent::Notice(text)) => ui.invoke_notify(text.into()),
                 Some(InputEvent::HomeCombo) => ui.invoke_home_combo(),
+                Some(InputEvent::Guide) => ui.invoke_guide_button(),
                 Some(InputEvent::BackReleased) => ui.invoke_back_released(),
                 _ => ui.invoke_controller_event(),
             }
@@ -532,13 +551,19 @@ fn main() -> Result<(), slint::PlatformError> {
     );
     let result = slint::run_event_loop_until_quit();
     restore_screens(&mut app.borrow_mut());
+    // Other apps get the real controllers back.
+    input::set_hide_real(false);
+    hidhide::unhide_all();
     result
 }
 
 /// While a game has the screen, or in the second after the launcher appears, input is ignored
 /// (pads are only listened to for the home combo; a stale press must not start a game).
 fn input_paused(app: &App) -> bool {
-    app.in_background || std::time::Instant::now() < app.input_ready_at
+    // Another app in front (a game started elsewhere) gets the pads, not the menus behind it.
+    app.in_background
+        || std::time::Instant::now() < app.input_ready_at
+        || !input::launcher_in_front()
 }
 
 /// One controller, keyboard or clicked-hint action.
@@ -689,6 +714,16 @@ fn click(ui: &AppWindow, app: &mut App, target: Target, a: usize, b: usize, step
         }
         // --- Quick panel, Power, Settings ---
         Target::Dismiss => Then::Action(Action::Back),
+        Target::SwitchItem => {
+            if app.menus.switcher_focus == a {
+                Then::Action(Action::Confirm)
+            } else {
+                app.menus.switcher_focus = a.min(app.switcher.len().saturating_sub(1));
+                moved(app);
+                push_menus(ui, app);
+                Then::Nothing
+            }
+        }
         Target::PanelTile => {
             app.menus.panel_focus = a.min(menus::PANEL.len() - 1);
             Then::Action(Action::Confirm)
@@ -1302,7 +1337,9 @@ fn drain_background(ui: &AppWindow, app: &mut App) {
             }
             // A scan that was cancelled (screen closed) still finishing its last step.
             background::Event::ScanProgress { .. } | background::Event::ScanDone { .. } => {}
-            background::Event::DriverInstalled(result) => driver_installed(ui, app, result),
+            background::Event::DriverInstalled(driver, result) => {
+                driver_installed(ui, app, driver, result)
+            }
         }
     }
     for problem in app.images.problems.drain(..) {
@@ -1311,8 +1348,42 @@ fn drain_background(ui: &AppWindow, app: &mut App) {
 }
 
 /// The ViGEmBus installer finished: start the game that was waiting for it, or say why not.
-fn driver_installed(ui: &AppWindow, app: &mut App, result: Result<driver::Installed, String>) {
+fn on_off(on: bool) -> SharedString {
+    if on { "On".into() } else { "Off".into() }
+}
+
+fn driver_installed(
+    ui: &AppWindow,
+    app: &mut App,
+    driver: Driver,
+    result: Result<driver::Installed, String>,
+) {
     app.driver_installing = false;
+    if driver == Driver::HidHide {
+        let text = match result {
+            Ok(driver::Installed::Ready) => {
+                diag::log("HidHide installed and ready");
+                "Done: while a controller plays as an Xbox controller, other apps see only that"
+                    .to_string()
+            }
+            Ok(driver::Installed::NeedsRestart) => {
+                diag::log("HidHide installed; it starts after a restart");
+                "HidHide is installed: restart Windows to finish setting it up".to_string()
+            }
+            Err(e) => {
+                diag::log(&format!("HidHide install failed: {e}"));
+                app.home.state.settings.hide_real = false;
+                input::set_hide_real(false);
+                if let Err(e) = app.home.state.save(&app.state_path) {
+                    diag::log(&e);
+                }
+                push_menus(ui, app);
+                format!("Hiding the real controller couldn't be set up: {e}")
+            }
+        };
+        app.toasts.show(ui, text);
+        return;
+    }
     let id = app.driver_for.take();
     let game = id
         .as_ref()
@@ -2054,6 +2125,95 @@ fn home_combo(ui: &AppWindow, app: &mut App) {
     }
 }
 
+/// The Guide (Xbox / PS) button: opens the game switcher over whatever is in front (a game
+/// from the launcher or from elsewhere); pressed again it closes it and goes back.
+fn guide_button(ui: &AppWindow, app: &mut App) {
+    diag::log(&format!(
+        "guide button: game running: {}, launcher hidden: {}",
+        app.home.running.is_some(),
+        app.in_background
+    ));
+    // The Controllers screen and the rename keyboard keep the pad to themselves.
+    if (app.menus.overlay == Overlay::Controllers && !app.in_background)
+        || app.renaming.is_some()
+    {
+        return;
+    }
+    if app.menus.overlay == Overlay::Switcher && !app.in_background {
+        app.menus.overlay = Overlay::None;
+        push_menus(ui, app);
+        play_sound(app, Sound::Back);
+        leave_switcher(ui, app);
+        return;
+    }
+    app.switcher = app.home.switcher_games();
+    if app.switcher.is_empty() {
+        return;
+    }
+    app.home.sheet = None;
+    app.menus.open_switcher(app.switcher.len());
+    let tiles: Vec<Tile> = app
+        .switcher
+        .iter()
+        .map(|&game| make_tile(&app.home.games[game], &mut app.images))
+        .collect();
+    ui.set_switch_items(ModelRc::new(VecModel::from(tiles)));
+    ui.set_switch_has_running(app.home.running.is_some());
+    push_menus(ui, app);
+    if app.in_background {
+        come_back(ui, app);
+    } else if !input::launcher_in_front() {
+        // A game from elsewhere is in front: the launcher comes over it.
+        app.input_ready_at = std::time::Instant::now() + INPUT_GRACE;
+        let _ = ui.show();
+        if let Some(hwnd) = window_handle(ui) {
+            let in_front = launcher::bring_to_front(hwnd);
+            diag::log(&format!("switcher shown; in foreground: {in_front}"));
+        }
+        play_sound(app, Sound::Confirm);
+    } else {
+        play_sound(app, Sound::Confirm);
+    }
+}
+
+/// The switcher closed without a choice: back to the launcher's game if one runs.
+fn leave_switcher(ui: &AppWindow, app: &mut App) {
+    if app.running.is_some() {
+        resume_game(ui, app);
+    }
+}
+
+/// A game chosen in the switcher: the running one resumes; another replaces it (the running
+/// game is closed first, and the new one starts once it has ended).
+fn switch_to(ui: &AppWindow, app: &mut App, index: usize) {
+    let Some(&game) = app.switcher.get(index) else {
+        return;
+    };
+    if app.home.running == Some(game) {
+        resume_game(ui, app);
+        return;
+    }
+    let Some(running) = &app.running else {
+        start_game(ui, app, game);
+        return;
+    };
+    let closing = app
+        .home
+        .running
+        .map(|g| app.home.games[g].title.clone())
+        .unwrap_or_default();
+    diag::log(&format!(
+        "switching from {closing} to {}",
+        app.home.games[game].title
+    ));
+    launcher::close(running);
+    app.switch_to = Some(game);
+    app.toasts.show(
+        ui,
+        format!("Closing {closing}, then starting {}…", app.home.games[game].title),
+    );
+}
+
 fn game_ended(ui: &AppWindow, app: &mut App, message: &str) {
     diag::log(&format!("game ended {message}"));
     let title = app
@@ -2067,6 +2227,12 @@ fn game_ended(ui: &AppWindow, app: &mut App, message: &str) {
     input::set_translation(Translate::Off);
     // A sheet opened on the running game lists Resume / Close game, which no longer apply.
     app.home.sheet = None;
+    // Chosen in the switcher: the next game starts now that this one has closed.
+    if let Some(next) = app.switch_to.take() {
+        show_launcher_on_its_screen(ui, app);
+        start_game(ui, app, next);
+        return;
+    }
     if app.in_background {
         come_back(ui, app);
     } else {
@@ -2384,6 +2550,7 @@ fn handle_menu_action(ui: &AppWindow, app: &mut App, action: Action) {
             m.power_focus,
             m.settings_focus,
             m.dialog_focus,
+            m.switcher_focus,
         )
     };
     let before = snapshot(&app.menus);
@@ -2421,7 +2588,7 @@ fn handle_menu_action(ui: &AppWindow, app: &mut App, action: Action) {
                     ui,
                     "Setting up Xbox controller support: allow it when Windows asks".into(),
                 );
-                background::spawn_driver_install(app.notifier.clone());
+                background::spawn_driver_install(app.notifier.clone(), Driver::ViGEmBus);
             }
             MenuEffect::PlayWithoutDriver => {
                 if let Some(id) = app.driver_for.take() {
@@ -2431,10 +2598,13 @@ fn handle_menu_action(ui: &AppWindow, app: &mut App, action: Action) {
                     }
                 }
             }
+            MenuEffect::SwitchTo(index) => switch_to(ui, app, index),
+            MenuEffect::LeaveSwitcher => leave_switcher(ui, app),
             MenuEffect::Sleep => report(ui, app, launcher::sleep()),
             MenuEffect::Restart => report(ui, app, launcher::restart()),
             MenuEffect::ShutDown => report(ui, app, launcher::shut_down()),
             MenuEffect::Adjust(setting, delta) => {
+                let mut install = None;
                 let settings = &mut app.home.state.settings;
                 match setting {
                     Setting::SoundVolume => {
@@ -2465,6 +2635,30 @@ fn handle_menu_action(ui: &AppWindow, app: &mut App, action: Action) {
                         let state = &mut app.home.state;
                         state.game_sound = state.game_sound.step(&outputs, delta);
                     }
+                    Setting::AlwaysXbox => {
+                        settings.always_xbox = !settings.always_xbox;
+                        input::set_always_xbox(settings.always_xbox);
+                        if settings.always_xbox && emulation::driver_ready().is_err() {
+                            install = Some(Driver::ViGEmBus);
+                        }
+                    }
+                    Setting::HideController => {
+                        settings.hide_real = !settings.hide_real;
+                        input::set_hide_real(settings.hide_real);
+                        if settings.hide_real && !hidhide::installed() {
+                            install = Some(Driver::HidHide);
+                        }
+                    }
+                }
+                if let Some(driver) = install
+                    && !app.driver_installing
+                {
+                    app.driver_installing = true;
+                    app.toasts.show(
+                        ui,
+                        format!("Setting up {}: allow it when Windows asks", driver.name()),
+                    );
+                    background::spawn_driver_install(app.notifier.clone(), driver);
                 }
                 apply_volumes(app);
                 if let Err(e) = app.home.state.save(&app.state_path) {
@@ -4233,7 +4427,9 @@ fn push_menus(ui: &AppWindow, app: &App) {
         Overlay::AddGames => 5,
         Overlay::Art => 6,
         Overlay::Quit | Overlay::Driver => 7,
+        Overlay::Switcher => 8,
     });
+    ui.set_switch_index(menus.switcher_focus as i32);
     ui.set_dialog_is_driver(menus.overlay == Overlay::Driver);
     ui.set_panel_index(menus.panel_focus as i32);
     ui.set_power_index(menus.power_focus as i32);
@@ -4260,6 +4456,8 @@ fn push_menus(ui: &AppWindow, app: &App) {
             }
             Setting::GameScreen => display::describe(&app.home.state.game_screen, &screens).into(),
             Setting::GameSound => app.home.state.game_sound.describe(&outputs).into(),
+            Setting::AlwaysXbox => on_off(settings.always_xbox),
+            Setting::HideController => on_off(settings.hide_real),
         })
         .collect();
     ui.set_settings_values(ModelRc::new(VecModel::from(values)));
