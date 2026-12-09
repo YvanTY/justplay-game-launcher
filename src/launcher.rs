@@ -35,9 +35,12 @@ const FOLDER_POLL: Duration = Duration::from_secs(2);
 const MAX_WAIT_HANDLES: usize = 64;
 /// A game that exits this fast with an error code almost certainly failed to start.
 const QUICK_EXIT: Duration = Duration::from_secs(5);
+/// How long Steam has to start a game it was asked to (it may start up or update first).
+const STEAM_START: Duration = Duration::from_secs(180);
 
 pub struct Running {
     pub dir: PathBuf,
+    /// The process started; 0 when Steam started the game.
     pub root_pid: u32,
 }
 
@@ -53,6 +56,10 @@ pub fn start(
     launch: &Launch,
     on_end: impl FnOnce(Ended) + Send + 'static,
 ) -> Result<Running, String> {
+    // Games installed by Steam only get the signed-in account when Steam starts them.
+    if let Some(app) = crate::steam_app::for_exe(&launch.exe) {
+        return start_with_steam(&app, &launch.args, on_end);
+    }
     let dir = launch
         .exe
         .parent()
@@ -70,6 +77,46 @@ pub fn start(
         .spawn(move || on_end(watch(&mut child, &watch_dir)))
         .map_err(|e| format!("Could not watch the game: {e}"))?;
     Ok(Running { dir, root_pid })
+}
+
+/// Asks Steam to start the game, then follows it by its install folder: Steam starts the
+/// game itself, so there is no process of ours to wait on.
+fn start_with_steam(
+    app: &crate::steam_app::SteamApp,
+    args: &[String],
+    on_end: impl FnOnce(Ended) + Send + 'static,
+) -> Result<Running, String> {
+    let url = crate::steam_app::launch_url(app.id, args);
+    crate::diag::log(&format!("asking Steam to start app {}: {url}", app.id));
+    Command::new("explorer")
+        .arg(&url)
+        .spawn()
+        .map_err(|e| format!("Could not ask Steam to start the game: {e}"))?;
+    let dir = app.dir.clone();
+    let watch_dir = dir.clone();
+    std::thread::Builder::new()
+        .name("game-watch".into())
+        .spawn(move || on_end(watch_steam_game(&watch_dir)))
+        .map_err(|e| format!("Could not watch the game: {e}"))?;
+    Ok(Running { dir, root_pid: 0 })
+}
+
+/// Waits for Steam to start something from the game's folder, then until all of it has ended.
+fn watch_steam_game(dir: &Path) -> Ended {
+    let asked = Instant::now();
+    while processes_in(dir).is_empty() {
+        if asked.elapsed() > STEAM_START {
+            return Ended::Failed("Steam didn't start the game".into());
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    loop {
+        let pids = processes_in(dir);
+        if pids.is_empty() {
+            return Ended::Normally;
+        }
+        wait_for_any_exit(&pids);
+    }
 }
 
 fn watch(child: &mut Child, dir: &Path) -> Ended {
@@ -130,7 +177,9 @@ fn folder_trackable(dir: &Path) -> bool {
 /// Ends the game: the process we started plus everything else running from its folder.
 pub fn close(running: &Running) {
     let mut pids = processes_in(&running.dir);
-    pids.push(running.root_pid);
+    if running.root_pid != 0 {
+        pids.push(running.root_pid);
+    }
     for pid in pids {
         unsafe {
             let handle = OpenProcess(PROCESS_TERMINATE, 0, pid);
@@ -145,7 +194,7 @@ pub fn close(running: &Running) {
 /// The running game's processes: the one started plus everything running from its folder.
 pub fn game_pids(running: &Running) -> Vec<u32> {
     let mut pids = processes_in(&running.dir);
-    if !pids.contains(&running.root_pid) {
+    if running.root_pid != 0 && !pids.contains(&running.root_pid) {
         pids.push(running.root_pid);
     }
     pids

@@ -28,6 +28,7 @@ mod sgdb;
 mod sound_output;
 mod state;
 mod steam;
+mod steam_app;
 mod update;
 
 use std::cell::RefCell;
