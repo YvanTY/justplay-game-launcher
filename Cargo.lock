@@ -1260,7 +1260,7 @@ dependencies = [
 
 [[package]]
 name = "game-launcher"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "image",
  "raw-window-handle",
