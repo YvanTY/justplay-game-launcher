@@ -730,11 +730,18 @@ impl<F: Fn(InputEvent)> Pads<F> {
         }
     }
 
-    /// While the setting is on, each pad with a virtual twin is hidden from other apps; the
-    /// others (and all of them when it is off) are shown again.
+    /// While the setting is on, every connected non-Xbox pad is hidden from other apps (only
+    /// the launcher, and through it the virtual Xbox twins, sees it), and stays hidden when it
+    /// disconnects so it comes back hidden. Turned off, they are shown again.
     fn update_hiding(&mut self) {
-        let wanted: Vec<u32> = if HIDE_REAL.load(Ordering::Relaxed) {
-            self.virtual_pads.keys().copied().collect()
+        let on = HIDE_REAL.load(Ordering::Relaxed);
+        let wanted: Vec<u32> = if on {
+            self.gamepads
+                .iter()
+                .filter(|(id, _)| !self.own_pads.contains(id))
+                .filter(|&(_, &pad)| !emulation::is_xbox(unsafe { SDL_GetGamepadType(pad) }))
+                .map(|(&id, _)| id)
+                .collect()
         } else {
             Vec::new()
         };
@@ -745,9 +752,14 @@ impl<F: Fn(InputEvent)> Pads<F> {
             .copied()
             .collect();
         for id in gone {
-            if let Some(instance) = self.hidden.remove(&id)
-                && let Err(e) = crate::hidhide::unhide(&instance)
-            {
+            let Some(instance) = self.hidden.remove(&id) else {
+                continue;
+            };
+            // Disconnected while the setting is on: it stays hidden for its next connection.
+            if on {
+                continue;
+            }
+            if let Err(e) = crate::hidhide::unhide(&instance) {
                 diag::log(&format!("could not show pad {id} to other apps again: {e}"));
             }
         }
@@ -770,8 +782,15 @@ impl<F: Fn(InputEvent)> Pads<F> {
                 continue;
             };
             match crate::hidhide::hide(&instance) {
-                Ok(()) => {
+                Ok(newly) => {
                     self.hidden.insert(id, instance);
+                    if newly {
+                        let name = cstr(unsafe { SDL_GetGamepadName(pad) });
+                        self.notice(format!(
+                            "{name} is now hidden from other apps. If Steam still reacts to \
+                             it, reconnect it once"
+                        ));
+                    }
                 }
                 Err(e) => {
                     diag::log(&format!("pad {id} can't be hidden: {e}"));

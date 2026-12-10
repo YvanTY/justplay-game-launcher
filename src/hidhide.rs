@@ -1,10 +1,13 @@
-//! Hides a real controller from every other app while the launcher emulates it, so games,
-//! Steam and Windows see only its virtual Xbox twin (no double input, no Steam chords from the
-//! real pad). Uses the HidHide driver's control device: a list of hidden devices (blacklist), a
-//! list of programs that still see them (whitelist: the launcher itself) and an on/off switch.
+//! Hides the real controllers from every other app while the setting is on, so games, Steam
+//! and Windows see only the launcher's virtual Xbox twins (no double input, no Steam chords or
+//! Guide button from the real pad). Uses the HidHide driver's control device: a list of hidden
+//! devices (blacklist), a list of programs that still see them (whitelist: the launcher itself)
+//! and an on/off switch.
 //!
-//! What the launcher hid is written down before it is hidden, so a crash can't leave a
-//! controller hidden for good: the next start shows it again.
+//! HidHide only stops a program from opening a device: one that opened it before (Steam, at
+//! the controller's connection) keeps it. So a controller stays hidden across launcher restarts
+//! and reboots while the setting is on, and is shown again only when it is turned off. What the
+//! launcher hid is written down, so turning the setting off later shows exactly those again.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -245,13 +248,35 @@ fn write_record(hidden: &Hidden) {
     }
 }
 
-/// Hides the device from every program but the launcher.
-pub fn hide(id: &str) -> Result<(), String> {
+/// Takes over what an earlier run hid (the setting is still on): it stays hidden.
+pub fn keep_hidden() {
+    let Ok(text) = std::fs::read_to_string(record_path()) else {
+        return;
+    };
     let mut hidden = HIDDEN.lock().unwrap_or_else(|e| e.into_inner());
-    if hidden.ids.contains(id) {
-        return Ok(());
+    for line in text.lines().filter(|line| !line.is_empty()) {
+        if line == "*switched-on" {
+            hidden.switched_on = true;
+        } else if !line.starts_with('*') {
+            hidden.ids.insert(line.to_string());
+        }
     }
+}
+
+/// Hides the device from every program but the launcher. True when it wasn't hidden before
+/// (programs that already have it open keep it until it reconnects).
+pub fn hide(id: &str) -> Result<bool, String> {
+    let mut hidden = HIDDEN.lock().unwrap_or_else(|e| e.into_inner());
     let control = open()?;
+    if hidden.ids.contains(id)
+        && control.active()?
+        && control
+            .get_list(GET_BLACKLIST)?
+            .iter()
+            .any(|entry| entry.eq_ignore_ascii_case(id))
+    {
+        return Ok(false);
+    }
     // The launcher must keep seeing the pad it reads, including after a reconnect.
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let me = full_image_name(&exe).ok_or("could not name the launcher for HidHide")?;
@@ -260,7 +285,7 @@ pub fn hide(id: &str) -> Result<(), String> {
         whitelist.push(me);
         control.set_list(SET_WHITELIST, &whitelist)?;
     }
-    // Noted first, so a crash from here on still gets undone at the next start.
+    // Noted first, so turning the setting off later shows it again whatever happens next.
     hidden.ids.insert(id.to_string());
     let switch_on = !control.active()?;
     hidden.switched_on |= switch_on;
@@ -274,7 +299,7 @@ pub fn hide(id: &str) -> Result<(), String> {
         control.set_active(true)?;
     }
     crate::diag::log(&format!("controller hidden from other apps: {id}"));
-    Ok(())
+    Ok(true)
 }
 
 /// Shows a device the launcher hid to every program again.
@@ -308,7 +333,8 @@ fn remove(control: &Control, ids: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Shows every controller the launcher hid again: at exit, and at start for what a crash left.
+/// Shows every controller the launcher hid again: when the setting is turned off, and at start
+/// when it is off (whatever an older launcher left hidden).
 pub fn unhide_all() {
     let mut hidden = HIDDEN.lock().unwrap_or_else(|e| e.into_inner());
     let path = record_path();

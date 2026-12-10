@@ -476,9 +476,14 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // The player order chosen on the Controllers screen, before the first pad is listed.
     input::set_pad_order(app.borrow().home.state.pad_order.clone());
-    // A controller a crashed launcher left hidden from other apps is shown again first.
-    hidhide::unhide_all();
+    // Controllers hidden from other apps stay hidden while the setting is on (an app that
+    // opened one before it was hidden would keep it); otherwise they are shown again.
     let settings = app.borrow().home.state.settings;
+    if settings.hide_real {
+        hidhide::keep_hidden();
+    } else {
+        hidhide::unhide_all();
+    }
     input::set_always_xbox(settings.always_xbox);
     input::set_hide_real(settings.hide_real);
     input::spawn(move |event| {
@@ -551,9 +556,10 @@ fn main() -> Result<(), slint::PlatformError> {
     );
     let result = slint::run_event_loop_until_quit();
     restore_screens(&mut app.borrow_mut());
-    // Other apps get the real controllers back.
-    input::set_hide_real(false);
-    hidhide::unhide_all();
+    // With the setting on, the controllers stay hidden (Steam would grab them otherwise).
+    if !app.borrow().home.state.settings.hide_real {
+        hidhide::unhide_all();
+    }
     result
 }
 
@@ -2647,6 +2653,10 @@ fn handle_menu_action(ui: &AppWindow, app: &mut App, action: Action) {
                         input::set_hide_real(settings.hide_real);
                         if settings.hide_real && !hidhide::installed() {
                             install = Some(Driver::HidHide);
+                        }
+                        if !settings.hide_real {
+                            // Including what earlier runs hid.
+                            hidhide::unhide_all();
                         }
                     }
                 }
