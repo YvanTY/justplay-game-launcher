@@ -7,6 +7,7 @@ mod audio;
 mod background;
 mod config;
 mod controllers;
+mod desktop;
 mod diag;
 mod display;
 mod driver;
@@ -486,6 +487,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     input::set_always_xbox(settings.always_xbox);
     input::set_hide_real(settings.hide_real);
+    input::set_desktop_mode(settings.desktop_control);
     input::spawn(move |event| {
         let weak = weak.clone();
         // Controllers-screen events carry data Slint callbacks can't, so they queue in a channel
@@ -2651,6 +2653,7 @@ fn handle_menu_action(ui: &AppWindow, app: &mut App, action: Action) {
                     Setting::HideController => {
                         settings.hide_real = !settings.hide_real;
                         input::set_hide_real(settings.hide_real);
+    input::set_desktop_mode(settings.desktop_control);
                         if settings.hide_real && !hidhide::installed() {
                             install = Some(Driver::HidHide);
                         }
@@ -2658,6 +2661,10 @@ fn handle_menu_action(ui: &AppWindow, app: &mut App, action: Action) {
                             // Including what earlier runs hid.
                             hidhide::unhide_all();
                         }
+                    }
+                    Setting::DesktopControl => {
+                        settings.desktop_control = !settings.desktop_control;
+                        input::set_desktop_mode(settings.desktop_control);
                     }
                 }
                 if let Some(driver) = install
@@ -4468,6 +4475,7 @@ fn push_menus(ui: &AppWindow, app: &App) {
             Setting::GameSound => app.home.state.game_sound.describe(&outputs).into(),
             Setting::AlwaysXbox => on_off(settings.always_xbox),
             Setting::HideController => on_off(settings.hide_real),
+            Setting::DesktopControl => on_off(settings.desktop_control),
         })
         .collect();
     ui.set_settings_values(ModelRc::new(VecModel::from(values)));

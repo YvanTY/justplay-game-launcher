@@ -70,6 +70,8 @@ pub struct Settings {
     pub always_xbox: bool,
     /// While a pad is emulated, other apps see only its Xbox twin (HidHide).
     pub hide_real: bool,
+    /// With no game and not the launcher in front, the controller works the mouse and keyboard.
+    pub desktop_control: bool,
 }
 
 impl Default for Settings {
@@ -80,6 +82,7 @@ impl Default for Settings {
             background_dim: 0,
             always_xbox: false,
             hide_real: false,
+            desktop_control: true,
         }
     }
 }

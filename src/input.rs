@@ -143,6 +143,12 @@ static TRANSLATION: AtomicU8 = AtomicU8::new(0);
 static ALWAYS_XBOX: AtomicBool = AtomicBool::new(false);
 /// Hides each emulated pad from other apps (HidHide), so only its Xbox twin is seen.
 static HIDE_REAL: AtomicBool = AtomicBool::new(false);
+/// With no game and not the launcher in front, the pads work the mouse and keyboard.
+static DESKTOP_MODE: AtomicBool = AtomicBool::new(false);
+
+pub fn set_desktop_mode(on: bool) {
+    DESKTOP_MODE.store(on, Ordering::Relaxed);
+}
 
 pub fn set_translation(mode: Translate) {
     TRANSLATION.store(mode as u8, Ordering::Relaxed);
@@ -258,6 +264,7 @@ fn run(emit: impl Fn(InputEvent)) {
         emulation_failed: false,
         hidden: HashMap::new(),
         hide_retry_at: Instant::now(),
+        desktop: crate::desktop::Desktop::default(),
         own_pads: HashSet::new(),
         last_emulation_error: String::new(),
         guids: HashMap::new(),
@@ -278,6 +285,7 @@ fn run(emit: impl Fn(InputEvent)) {
         }
         pads.repeat_if_due();
         pads.update_emulation();
+        pads.update_desktop();
         pads.update_live_and_capture();
         pads.update_batteries();
         // Gameplay through the virtual pad needs full-rate polling; otherwise a game only
@@ -330,6 +338,8 @@ struct Pads<F: Fn(InputEvent)> {
     /// Pads hidden from other apps while emulated: SDL id → device instance id.
     hidden: HashMap<u32, String>,
     hide_retry_at: Instant,
+    /// Desktop mode: the pads as mouse and keyboard (see desktop.rs).
+    desktop: crate::desktop::Desktop,
     /// The launcher's own virtual pad as SDL sees it. Never opened, so its input is ignored
     /// (otherwise every press, including the home combo, would arrive twice).
     own_pads: HashSet<u32>,
@@ -701,7 +711,7 @@ impl<F: Fn(InputEvent)> Pads<F> {
 
         // While the launcher is in front, games get neutral pads so menu navigation doesn't
         // also move things in them.
-        let playing = !launcher_in_front();
+        let playing = !launcher_in_front() && !self.desktop.active();
         for (id, source) in sources {
             let Some(virtual_pad) = self.virtual_pads.get_mut(&id) else {
                 continue;
@@ -798,6 +808,55 @@ impl<F: Fn(InputEvent)> Pads<F> {
                 }
             }
         }
+    }
+
+    /// Desktop mode is on while no game (from the launcher or full screen) and not the launcher
+    /// is in front, and not while the Controllers screen listens for a button.
+    fn update_desktop(&mut self) {
+        let on = DESKTOP_MODE.load(Ordering::Relaxed)
+            && !IN_GAME.load(Ordering::Relaxed)
+            && !CAPTURE.load(Ordering::Relaxed)
+            && !self.gamepads.is_empty()
+            && !launcher_in_front()
+            && !crate::desktop::full_screen_in_front();
+        let pad = on.then(|| self.desktop_pad());
+        self.desktop.update(pad, Instant::now());
+    }
+
+    /// Every controller together: a button held on any, and the stick pushed furthest.
+    fn desktop_pad(&self) -> crate::desktop::Pad {
+        const BUTTONS: [SDL_GamepadButton; 10] = [
+            SDL_GAMEPAD_BUTTON_SOUTH,
+            SDL_GAMEPAD_BUTTON_EAST,
+            SDL_GAMEPAD_BUTTON_WEST,
+            SDL_GAMEPAD_BUTTON_NORTH,
+            SDL_GAMEPAD_BUTTON_DPAD_UP,
+            SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+            SDL_GAMEPAD_BUTTON_DPAD_LEFT,
+            SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
+            SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
+            SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
+        ];
+        let mut pad = crate::desktop::Pad::default();
+        let further = |a: (i16, i16), b: (i16, i16)| {
+            let size = |s: (i16, i16)| (s.0 as i32).pow(2) + (s.1 as i32).pow(2);
+            if size(b) > size(a) { b } else { a }
+        };
+        for (id, &source) in &self.gamepads {
+            if self.own_pads.contains(id) {
+                continue;
+            }
+            for (held, &button) in pad.buttons.iter_mut().zip(BUTTONS.iter()) {
+                *held |= unsafe { SDL_GetGamepadButton(source, button) };
+            }
+            let axis = |a| unsafe { SDL_GetGamepadAxis(source, a) };
+            pad.left = further(pad.left, (axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY)));
+            pad.right = further(
+                pad.right,
+                (axis(SDL_GAMEPAD_AXIS_RIGHTX), axis(SDL_GAMEPAD_AXIS_RIGHTY)),
+            );
+        }
+        pad
     }
 
     fn own_slots(&mut self) -> Vec<i32> {

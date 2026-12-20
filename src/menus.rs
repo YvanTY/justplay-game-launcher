@@ -71,9 +71,10 @@ pub enum Setting {
     GameSound,
     AlwaysXbox,
     HideController,
+    DesktopControl,
 }
 
-pub const SETTINGS: [Setting; 8] = [
+pub const SETTINGS: [Setting; 9] = [
     Setting::SoundVolume,
     Setting::MusicVolume,
     Setting::BackgroundDim,
@@ -82,6 +83,7 @@ pub const SETTINGS: [Setting; 8] = [
     Setting::GameSound,
     Setting::AlwaysXbox,
     Setting::HideController,
+    Setting::DesktopControl,
 ];
 
 #[derive(Debug, PartialEq, Eq)]
