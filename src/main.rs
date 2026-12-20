@@ -89,6 +89,10 @@ struct App {
     running: Option<Running>,
     /// True while the launcher is hidden behind a running game.
     in_background: bool,
+    /// Minimized from the quick panel (to use the PC): silent until it comes back.
+    minimized: bool,
+    /// Watches for the window being restored from the taskbar while minimized.
+    restore_timer: Timer,
     menus: Menus,
     /// Controllers screen: connected pads, which one is shown, the selected button, and
     /// whether it waits for a key/button to add.
@@ -267,6 +271,8 @@ fn main() -> Result<(), slint::PlatformError> {
         clock_timer: Timer::default(),
         running: None,
         in_background: false,
+        minimized: false,
+        restore_timer: Timer::default(),
         menus: Menus::new(),
         pads: Vec::new(),
         pad_index: 0,
@@ -441,6 +447,17 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         let app = app.clone();
         move || home_combo(&weak.unwrap(), &mut app.borrow_mut())
+    });
+    ui.on_restore_check({
+        let weak = ui.as_weak();
+        let app = app.clone();
+        move || {
+            let ui = weak.unwrap();
+            let Ok(mut app) = app.try_borrow_mut() else { return };
+            if app.minimized && !ui.window().is_minimized() {
+                restored(&ui, &mut app);
+            }
+        }
     });
     ui.on_guide_button({
         let weak = ui.as_weak();
@@ -2170,8 +2187,11 @@ fn guide_button(ui: &AppWindow, app: &mut App) {
     push_menus(ui, app);
     if app.in_background {
         come_back(ui, app);
-    } else if !input::launcher_in_front() {
-        // A game from elsewhere is in front: the launcher comes over it.
+    } else if app.minimized || !input::launcher_in_front() {
+        // Minimized, or a game from elsewhere is in front: the launcher comes over it.
+        if app.minimized {
+            restored(ui, app);
+        }
         app.input_ready_at = std::time::Instant::now() + INPUT_GRACE;
         let _ = ui.show();
         if let Some(hwnd) = window_handle(ui) {
@@ -2182,6 +2202,35 @@ fn guide_button(ui: &AppWindow, app: &mut App) {
     } else {
         play_sound(app, Sound::Confirm);
     }
+}
+
+/// Puts the launcher on the taskbar, silent, for using the PC (desktop mode) or other apps.
+/// The Guide button or the taskbar brings it back.
+fn minimize(ui: &AppWindow, app: &mut App) {
+    diag::log("launcher minimized");
+    app.minimized = true;
+    app.home.sheet = None;
+    update_music(app);
+    ui.window().set_minimized(true);
+    let weak = ui.as_weak();
+    app.restore_timer
+        .start(TimerMode::Repeated, Duration::from_millis(400), move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.invoke_restore_check();
+            }
+        });
+}
+
+/// Back from the taskbar or the Guide button: full screen, music back, a moment before pads
+/// count.
+fn restored(ui: &AppWindow, app: &mut App) {
+    diag::log("launcher restored");
+    app.minimized = false;
+    app.restore_timer.stop();
+    app.input_ready_at = std::time::Instant::now() + INPUT_GRACE;
+    ui.window().set_minimized(false);
+    ui.window().set_fullscreen(true);
+    update_music(app);
 }
 
 /// The switcher closed without a choice: back to the launcher's game if one runs.
@@ -2353,7 +2402,7 @@ fn schedule_audio_pause(app: &App, delay: Duration) {
 /// Plays the selected game's music (or fades to silence when it has none).
 fn update_music(app: &App) {
     let Some(music) = &app.music else { return };
-    let path = if app.in_background {
+    let path = if app.in_background || app.minimized {
         None
     } else {
         app.home
@@ -2367,6 +2416,8 @@ fn update_music(app: &App) {
 
 fn come_back(ui: &AppWindow, app: &mut App) {
     app.in_background = false;
+    app.minimized = false;
+    app.restore_timer.stop();
     app.input_ready_at = std::time::Instant::now() + INPUT_GRACE;
     play_sound(app, Sound::Confirm);
     input::IN_GAME.store(false, Ordering::Relaxed);
@@ -2587,6 +2638,7 @@ fn handle_menu_action(ui: &AppWindow, app: &mut App, action: Action) {
             MenuEffect::Rescan => rescan(ui, app),
             MenuEffect::FindGames => find_games_where_last_looked(app),
             MenuEffect::ShowEmulators => show_emulators(app),
+            MenuEffect::Minimize => minimize(ui, app),
             MenuEffect::Exit => {
                 let _ = slint::quit_event_loop();
             }

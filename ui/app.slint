@@ -783,6 +783,8 @@ export component AppWindow inherits Window {
     callback notify(string);
     callback home-combo();
     callback guide-button();
+    // While minimized: has the window been restored (taskbar)?
+    callback restore-check();
     // Controllers-screen data waits in a channel; this tells the app to read it.
     callback controller-event();
     callback back-released();
@@ -1314,6 +1316,7 @@ export component AppWindow inherits Window {
                 { glyph: "\u{E990}", label: "Emulators" },
                 { glyph: "\u{E72C}", label: "Rescan library" },
                 { glyph: "\u{E7E8}", label: "Power" },
+                { glyph: "\u{E921}", label: "Minimize" },
                 { glyph: "\u{E8BB}", label: "Exit launcher" },
             ];
             for item[i] in items: PanelTile {

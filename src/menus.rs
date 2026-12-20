@@ -32,16 +32,19 @@ pub enum PanelItem {
     Emulators,
     Rescan,
     Power,
+    /// Puts the launcher away (taskbar) for desktop use; Guide or the taskbar brings it back.
+    Minimize,
     Exit,
 }
 
-pub const PANEL: [PanelItem; 7] = [
+pub const PANEL: [PanelItem; 8] = [
     PanelItem::Settings,
     PanelItem::Controllers,
     PanelItem::AddGames,
     PanelItem::Emulators,
     PanelItem::Rescan,
     PanelItem::Power,
+    PanelItem::Minimize,
     PanelItem::Exit,
 ];
 const PANEL_COLUMNS: usize = 2;
@@ -94,6 +97,7 @@ pub enum MenuEffect {
     /// The Add games screen opened on the emulators.
     ShowEmulators,
     Exit,
+    Minimize,
     Sleep,
     Restart,
     ShutDown,
@@ -282,6 +286,10 @@ impl Menus {
                         self.power_focus = 0;
                         Vec::new()
                     }
+                    PanelItem::Minimize => {
+                        self.overlay = Overlay::None;
+                        vec![MenuEffect::Minimize]
+                    }
                     PanelItem::Exit => vec![MenuEffect::Exit],
                 };
             }
@@ -344,18 +352,22 @@ mod tests {
     fn panel_grid_navigation_reaches_every_tile() {
         let mut menus = Menus::new();
         menus.open_panel();
-        // Rows: Settings Controllers / Add games Emulators / Rescan Power / Exit.
+        // Rows: Settings Controllers / Add games Emulators / Rescan Power / Minimize Exit.
         menus.handle(Action::Right);
         assert_eq!(PANEL[menus.panel_focus], PanelItem::Controllers);
         menus.handle(Action::Down);
         assert_eq!(PANEL[menus.panel_focus], PanelItem::Emulators);
         menus.handle(Action::Down);
         assert_eq!(PANEL[menus.panel_focus], PanelItem::Power);
-        // Down from a full row onto the shorter last row lands on its last tile.
         menus.handle(Action::Down);
         assert_eq!(PANEL[menus.panel_focus], PanelItem::Exit);
         menus.handle(Action::Down);
         assert_eq!(PANEL[menus.panel_focus], PanelItem::Exit);
+        menus.handle(Action::Left);
+        assert_eq!(PANEL[menus.panel_focus], PanelItem::Minimize);
+        assert_eq!(menus.handle(Action::Confirm), [MenuEffect::Minimize]);
+        assert_eq!(menus.overlay, Overlay::None);
+        menus.open_panel();
         menus.handle(Action::Up);
         assert_eq!(PANEL[menus.panel_focus], PanelItem::Rescan);
         menus.handle(Action::Up);

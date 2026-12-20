@@ -849,6 +849,27 @@ impl<F: Fn(InputEvent)> Pads<F> {
             for (held, &button) in pad.buttons.iter_mut().zip(BUTTONS.iter()) {
                 *held |= unsafe { SDL_GetGamepadButton(source, button) };
             }
+            pad.touch_click |= unsafe { SDL_GetGamepadButton(source, SDL_GAMEPAD_BUTTON_TOUCHPAD) };
+            // The fingers of the first pad being touched.
+            if pad.touch == [None, None] && unsafe { SDL_GetNumGamepadTouchpads(source) } > 0 {
+                for (finger, slot) in pad.touch.iter_mut().enumerate() {
+                    let (mut down, mut x, mut y, mut pressure) = (false, 0.0, 0.0, 0.0);
+                    let got = unsafe {
+                        SDL_GetGamepadTouchpadFinger(
+                            source,
+                            0,
+                            finger as i32,
+                            &mut down,
+                            &mut x,
+                            &mut y,
+                            &mut pressure,
+                        )
+                    };
+                    if got && down {
+                        *slot = Some((x, y));
+                    }
+                }
+            }
             let axis = |a| unsafe { SDL_GetGamepadAxis(source, a) };
             pad.left = further(pad.left, (axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY)));
             pad.right = further(

@@ -3,6 +3,10 @@
 //! Square / X opens Windows' on-screen keyboard, Triangle / Y is Enter, the D-pad gives the
 //! arrow keys and L1 / R1 go back / forward (browsers, Explorer).
 //!
+//! The PlayStation touchpad works like a laptop's: one finger moves the pointer, a quick tap
+//! clicks, two fingers scroll, and pressing the pad clicks (right-clicks with two fingers on
+//! it).
+//!
 //! A full-screen window in front is taken for a game and left alone, like launcher games.
 
 use std::time::{Duration, Instant};
@@ -45,7 +49,19 @@ pub struct Pad {
     pub buttons: [bool; 10],
     pub left: (i16, i16),
     pub right: (i16, i16),
+    /// Fingers on the touchpad (0..1 across and down), and the pad pressed down.
+    pub touch: [Option<(f32, f32)>; 2],
+    pub touch_click: bool,
 }
+
+/// Pointer pixels for a finger sliding the touchpad's full width (its height is about half).
+const TOUCH_WIDTH_PX: f32 = 1_300.0;
+const TOUCH_HEIGHT_PX: f32 = TOUCH_WIDTH_PX * 0.49;
+/// Wheel units for two fingers sliding the touchpad's full height.
+const TOUCH_SCROLL: f32 = 2_400.0;
+/// A tap: lifted this soon, having moved less than TAP_SLOP.
+const TAP_TIME: Duration = Duration::from_millis(200);
+const TAP_SLOP: f32 = 0.03;
 
 const DEAD_ZONE: f32 = 7_000.0;
 /// Pointer speed at full tilt, in pixels per second.
@@ -64,6 +80,14 @@ pub struct Desktop {
     moved: (f32, f32),
     scrolled: (f32, f32),
     repeat_at: Option<Instant>,
+    /// The finger moving the pointer, where it was last poll.
+    finger: Option<(f32, f32)>,
+    /// Two fingers: their middle last poll.
+    two_fingers: Option<(f32, f32)>,
+    /// A touch that may become a tap: when and where it started, and how far it moved.
+    tap: Option<(Instant, (f32, f32), f32)>,
+    /// The touchpad press under way: true when it is a right click.
+    touch_press: Option<bool>,
 }
 
 impl Desktop {
@@ -126,6 +150,7 @@ impl Desktop {
             }
         }
         self.held = pad.buttons;
+        self.touchpad(&pad, now);
         // The newest arrow held repeats, like a held keyboard key.
         if let Some(at) = self.repeat_at {
             let arrow = (0..self.held.len())
@@ -147,6 +172,77 @@ impl Desktop {
             if down {
                 press(output(i), false);
             }
+        }
+        if let Some(right) = self.touch_press {
+            press(if right { Out::RightClick } else { Out::LeftClick }, false);
+        }
+    }
+
+    fn touchpad(&mut self, pad: &Pad, now: Instant) {
+        // Pressing the pad: a click, a right click with two fingers on it.
+        match (pad.touch_click, self.touch_press) {
+            (true, None) => {
+                let right = pad.touch[0].is_some() && pad.touch[1].is_some();
+                press(if right { Out::RightClick } else { Out::LeftClick }, true);
+                self.touch_press = Some(right);
+                self.tap = None;
+            }
+            (false, Some(right)) => {
+                press(if right { Out::RightClick } else { Out::LeftClick }, false);
+                self.touch_press = None;
+            }
+            _ => {}
+        }
+        match pad.touch {
+            [Some(a), Some(b)] => {
+                // Two fingers scroll, the page following them as on a laptop.
+                let middle = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+                if let Some(before) = self.two_fingers {
+                    self.scrolled.1 += (middle.1 - before.1) * TOUCH_SCROLL;
+                    self.scrolled.0 -= (middle.0 - before.0) * TOUCH_SCROLL;
+                }
+                self.two_fingers = Some(middle);
+                self.finger = None;
+                self.tap = None;
+            }
+            [Some(at), None] | [None, Some(at)] => {
+                if let Some(before) = self.finger {
+                    self.moved.0 += (at.0 - before.0) * TOUCH_WIDTH_PX;
+                    self.moved.1 += (at.1 - before.1) * TOUCH_HEIGHT_PX;
+                }
+                self.finger = Some(at);
+                self.two_fingers = None;
+                if self.touch_press.is_none() {
+                    let tap = self.tap.get_or_insert((now, at, 0.0));
+                    tap.2 = tap.2.max((at.0 - tap.1.0).hypot(at.1 - tap.1.1));
+                }
+            }
+            [None, None] => {
+                if let Some((start, _, moved)) = self.tap.take()
+                    && now.duration_since(start) <= TAP_TIME
+                    && moved < TAP_SLOP
+                {
+                    press(Out::LeftClick, true);
+                    press(Out::LeftClick, false);
+                }
+                self.finger = None;
+                self.two_fingers = None;
+            }
+        }
+        let (dx, dy) = (self.moved.0.trunc(), self.moved.1.trunc());
+        if dx != 0.0 || dy != 0.0 {
+            self.moved.0 -= dx;
+            self.moved.1 -= dy;
+            send(&[mouse(MOUSEEVENTF_MOVE, dx as i32, dy as i32, 0)]);
+        }
+        let (sx, sy) = (self.scrolled.0.trunc(), self.scrolled.1.trunc());
+        if sy != 0.0 {
+            self.scrolled.1 -= sy;
+            send(&[mouse(MOUSEEVENTF_WHEEL, 0, 0, sy as i32)]);
+        }
+        if sx != 0.0 {
+            self.scrolled.0 -= sx;
+            send(&[mouse(MOUSEEVENTF_HWHEEL, 0, 0, sx as i32)]);
         }
     }
 }
