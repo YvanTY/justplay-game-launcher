@@ -99,7 +99,7 @@ fn ffmpeg(input: &OsStr, options: &[&str], out: &Path, timeout: Duration) -> Res
         .spawn();
     let status = match started {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(Failure::NoFfmpeg),
-        Err(e) => Err(fail(format!("ffmpeg could not start: {e}"))),
+        Err(e) => Err(fail(tr!("ffmpeg could not start: {e}", e = e))),
         Ok(child) => wait_or_kill(child, timeout),
     };
     let finished =
@@ -115,11 +115,16 @@ fn wait_or_kill(mut child: Child, timeout: Duration) -> Result<(), Failure> {
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
-            Ok(Some(status)) => return Err(Failure::Other(format!("ffmpeg failed ({status})"))),
+            Ok(Some(status)) => {
+                return Err(Failure::Other(tr!(
+                    "ffmpeg failed ({status})",
+                    status = status,
+                )));
+            }
             Ok(None) if started.elapsed() > timeout => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(Failure::Other("ffmpeg took too long".into()));
+                return Err(Failure::Other(tr!("ffmpeg took too long").into()));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(100)),
             Err(e) => return Err(Failure::Other(format!("ffmpeg: {e}"))),

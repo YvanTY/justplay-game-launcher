@@ -46,7 +46,7 @@ impl Audio {
     pub fn start() -> Result<Audio, String> {
         unsafe {
             if !SDL_InitSubSystem(SDL_INIT_AUDIO) {
-                return Err(format!("audio could not start: {}", sdl_error()));
+                return Err(tr!("audio could not start: {error}", error = sdl_error()));
             }
         }
         let mixer = Arc::new(Mutex::new(Mixer::default()));
@@ -57,12 +57,12 @@ impl Audio {
         };
         let device = unsafe { SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec) };
         if device.0 == 0 {
-            return Err(format!("no audio output: {}", sdl_error()));
+            return Err(tr!("no audio output: {error}", error = sdl_error()));
         }
         let stream = unsafe { SDL_CreateAudioStream(&spec, &spec) };
         if stream.is_null() {
             unsafe { SDL_CloseAudioDevice(device) };
-            return Err(format!("audio stream failed: {}", sdl_error()));
+            return Err(tr!("audio stream failed: {error}", error = sdl_error()));
         }
         // The stream holds one reference to the mixer; Drop gives it back after destroying the stream.
         let userdata = Arc::into_raw(mixer.clone()) as *mut c_void;
@@ -78,7 +78,7 @@ impl Audio {
                 && SDL_BindAudioStream(device, stream)
         };
         if !ready {
-            return Err(format!("audio stream failed: {}", sdl_error()));
+            return Err(tr!("audio stream failed: {error}", error = sdl_error()));
         }
         // Stays paused until the first sound.
         unsafe { SDL_PauseAudioDevice(device) };

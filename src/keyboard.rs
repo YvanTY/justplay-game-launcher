@@ -23,11 +23,11 @@ impl Key {
         match self {
             Key::Char(c) if shift => c.to_uppercase().collect(),
             Key::Char(c) => c.to_string(),
-            Key::Shift => "Shift".into(),
-            Key::Space => "Space".into(),
-            Key::Delete => "Delete".into(),
-            Key::Cancel => "Cancel".into(),
-            Key::Done => "Done".into(),
+            Key::Shift => tr!("Shift").into(),
+            Key::Space => tr!("Space").into(),
+            Key::Delete => tr!("Delete").into(),
+            Key::Cancel => tr!("Cancel").into(),
+            Key::Done => tr!("Done").into(),
         }
     }
 }

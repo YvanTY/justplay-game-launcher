@@ -242,9 +242,9 @@ fn run(emit: impl Fn(InputEvent)) {
         SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4, c"1".as_ptr());
         SDL_SetHint(SDL_HINT_JOYSTICK_ENHANCED_REPORTS, c"1".as_ptr());
         if !SDL_Init(SDL_INIT_GAMEPAD) {
-            emit(InputEvent::Notice(format!(
-                "Controller support failed to start: {}",
-                sdl_error()
+            emit(InputEvent::Notice(tr!(
+                "Controller support failed to start: {error}",
+                error = sdl_error(),
             )));
             return;
         }
@@ -384,9 +384,9 @@ impl<F: Fn(InputEvent)> Pads<F> {
                 }
                 let pad = unsafe { SDL_OpenGamepad(id) };
                 if pad.is_null() {
-                    self.notice(format!(
-                        "A controller was detected but could not be opened: {}",
-                        sdl_error()
+                    self.notice(tr!(
+                        "A controller was detected but could not be opened: {error}",
+                        error = sdl_error(),
                     ));
                 } else {
                     self.gamepads.insert(id.0, pad);
@@ -415,7 +415,7 @@ impl<F: Fn(InputEvent)> Pads<F> {
                     // closes it, so don't announce Xbox pads appearing while emulation runs.
                     let xbox = emulation::is_xbox(unsafe { SDL_GetGamepadType(pad) });
                     if !(xbox && !self.virtual_pads.is_empty()) {
-                        self.notice(format!("{name} connected"));
+                        self.notice(tr!("{name} connected", name = name));
                     }
                     self.emit_pads();
                 }
@@ -429,7 +429,7 @@ impl<F: Fn(InputEvent)> Pads<F> {
                     unsafe { SDL_CloseGamepad(pad) };
                     self.forget_device(id);
                     self.guids.remove(&id);
-                    self.notice("Controller disconnected".into());
+                    self.notice(tr!("Controller disconnected").into());
                     self.emit_pads();
                 }
             }
@@ -493,15 +493,15 @@ impl<F: Fn(InputEvent)> Pads<F> {
                 }
                 let joy = unsafe { SDL_OpenJoystick(id) };
                 if joy.is_null() {
-                    self.notice(format!(
-                        "A controller was detected but could not be opened: {}",
-                        sdl_error()
+                    self.notice(tr!(
+                        "A controller was detected but could not be opened: {error}",
+                        error = sdl_error(),
                     ));
                 } else {
                     self.joysticks.insert(id.0, joy);
                     let name = cstr(unsafe { SDL_GetJoystickName(joy) });
                     diag::log(&format!("pad {} connected in generic mode: {name}", id.0));
-                    self.notice(format!("{name} connected (generic mode)"));
+                    self.notice(tr!("{name} connected (generic mode)", name = name));
                 }
             }
             SDL_EVENT_JOYSTICK_REMOVED => {
@@ -509,7 +509,7 @@ impl<F: Fn(InputEvent)> Pads<F> {
                 if let Some(joy) = self.joysticks.remove(&id) {
                     unsafe { SDL_CloseJoystick(joy) };
                     self.forget_device(id);
-                    self.notice("Controller disconnected".into());
+                    self.notice(tr!("Controller disconnected").into());
                 }
             }
             SDL_EVENT_JOYSTICK_HAT_MOTION => {
@@ -702,7 +702,7 @@ impl<F: Fn(InputEvent)> Pads<F> {
                 Err(e) => {
                     self.emulation_failed = true;
                     diag::log(&format!("Xbox controller emulation unavailable: {e}"));
-                    self.notice(format!("Xbox controller emulation unavailable: {e}"));
+                    self.notice(tr!("Xbox controller emulation unavailable: {e}", e = e));
                 }
             }
         }
@@ -1322,7 +1322,7 @@ fn sdl_error() -> String {
 
 fn cstr(ptr: *const c_char) -> String {
     if ptr.is_null() {
-        return "Unknown controller".into();
+        return tr!("Unknown controller").into();
     }
     unsafe { CStr::from_ptr(ptr) }
         .to_string_lossy()

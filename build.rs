@@ -1,6 +1,7 @@
 use std::{env, fs, path::PathBuf};
 
 fn main() {
+    bundle_languages();
     slint_build::compile("ui/app.slint").expect("Slint UI failed to compile");
     embed_icon();
     bundle_drivers();
@@ -27,6 +28,28 @@ fn main() {
         fs::create_dir_all(&dest).unwrap();
         fs::copy(sdl_dir.join("SDL3.dll"), dest.join("SDL3.dll")).expect("failed to copy SDL3.dll");
     }
+}
+
+/// Lists the translations in `lang/` for src/i18n.rs: a file dropped there is a new language.
+fn bundle_languages() {
+    println!("cargo:rerun-if-changed=lang");
+    let lang = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("lang");
+    let mut files: Vec<PathBuf> = fs::read_dir(&lang)
+        .expect("the lang folder is missing")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "toml"))
+        .collect();
+    files.sort();
+    let list: String = files
+        .iter()
+        .map(|path| {
+            let code = path.file_stem().unwrap().to_string_lossy();
+            format!("({code:?}, include_str!({:?})),\n", path.display().to_string())
+        })
+        .collect();
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("languages.rs");
+    fs::write(out, format!("&[{list}]")).unwrap();
 }
 
 /// Builds the driver installers (ViGEmBus, HidHide) into the exe when packaging\redist has them

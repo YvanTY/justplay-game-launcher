@@ -15,6 +15,8 @@ pub struct State {
     /// Per-game controller translation chosen in the game's menu (absent = default).
     pub controller_modes: HashMap<String, ControllerMode>,
     pub settings: Settings,
+    /// Code of the language chosen in Settings ("es"); empty for English.
+    pub language: String,
     /// Extra triggers per controller model (SDL GUID), from the Controllers screen.
     pub controller_remaps: HashMap<String, crate::controllers::Profile>,
     /// PC games added from the Add games screen; config.toml is never rewritten.
@@ -152,8 +154,10 @@ impl State {
         let json = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         // Write-then-rename so a crash mid-write can't leave a half-written file.
         let temp: PathBuf = path.with_extension("json.tmp");
-        fs::write(&temp, json).map_err(|e| format!("Could not save {}: {e}", temp.display()))?;
-        fs::rename(&temp, path).map_err(|e| format!("Could not save {}: {e}", path.display()))
+        fs::write(&temp, json)
+            .map_err(|e| tr!("Could not save {path}: {e}", path = temp.display(), e = e,))?;
+        fs::rename(&temp, path)
+            .map_err(|e| tr!("Could not save {path}: {e}", path = path.display(), e = e,))
     }
 
     /// Forgets the lookups made by an older, weaker lookup, so games still missing art are

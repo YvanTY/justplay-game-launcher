@@ -137,12 +137,13 @@ pub fn data_dir() -> PathBuf {
 pub fn load(dir: &Path) -> Result<Config, String> {
     let path = dir.join("config.toml");
     if !path.exists() {
-        fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+        fs::create_dir_all(dir)
+            .map_err(|e| tr!("Could not create {path}: {e}", path = dir.display(), e = e,))?;
         fs::write(&path, DEFAULT_CONFIG)
-            .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+            .map_err(|e| tr!("Could not write {path}: {e}", path = path.display(), e = e))?;
     }
-    let text =
-        fs::read_to_string(&path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+    let text = fs::read_to_string(&path)
+        .map_err(|e| tr!("Could not read {path}: {e}", path = path.display(), e = e,))?;
     parse(crate::state::strip_bom(&text)).map_err(|e| format!("config.toml: {e}"))
 }
 

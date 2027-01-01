@@ -70,7 +70,7 @@ impl Driver {
             Some(bytes) => Ok(Cow::Borrowed(bytes)),
             None => crate::net::get(self.url())
                 .map(Cow::Owned)
-                .map_err(|e| format!("could not download {}: {e}", self.name())),
+                .map_err(|e| tr!("could not download {driver}: {e}", driver = self.name(), e = e)),
         }
     }
 }
@@ -87,12 +87,12 @@ pub enum Installed {
 pub fn install(driver: Driver) -> Result<Installed, String> {
     let bytes = driver.installer()?;
     if sha256_hex(&bytes) != driver.sha256() {
-        return Err(format!("the {} installer is not the expected file", driver.name()));
+        return Err(tr!("the {driver} installer is not the expected file", driver = driver.name()));
     }
     let dir = std::env::temp_dir().join("JustPlay");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("could not save the installer: {e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| tr!("could not save the installer: {e}", e = e))?;
     let path = dir.join(driver.installer_name());
-    std::fs::write(&path, &bytes).map_err(|e| format!("could not save the installer: {e}"))?;
+    std::fs::write(&path, &bytes).map_err(|e| tr!("could not save the installer: {e}", e = e))?;
     let result = run_elevated(&path, "/passive /norestart");
     let _ = std::fs::remove_file(&path);
     let code = result?;
@@ -100,7 +100,11 @@ pub fn install(driver: Driver) -> Result<Installed, String> {
     // 3010: installed, Windows wants a restart. 1641: a restart was started.
     let restart = code == 3010 || code == 1641;
     if code != 0 && !restart {
-        return Err(format!("the {} installer failed (code {code})", driver.name()));
+        return Err(tr!(
+            "the {driver} installer failed (code {code})",
+            driver = driver.name(),
+            code = code,
+        ));
     }
     // The service may take a moment to start after the installer exits.
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -143,20 +147,20 @@ fn run_elevated(exe: &Path, args: &str) -> Result<u32, String> {
         if ShellExecuteExW(&mut info) == 0 {
             let error = GetLastError();
             return Err(if error == ERROR_CANCELLED {
-                "Windows' permission prompt was declined".into()
+                tr!("Windows' permission prompt was declined").into()
             } else {
-                format!("the driver installer could not start (error {error})")
+                tr!("the driver installer could not start (error {error})", error = error)
             });
         }
         if info.hProcess.is_null() {
-            return Err("the driver installer could not be followed".into());
+            return Err(tr!("the driver installer could not be followed").into());
         }
         WaitForSingleObject(info.hProcess, INFINITE);
         let mut code = 0u32;
         let got = GetExitCodeProcess(info.hProcess, &mut code);
         CloseHandle(info.hProcess);
         if got == 0 {
-            return Err("the driver installer's result is unknown".into());
+            return Err(tr!("the driver installer's result is unknown").into());
         }
         Ok(code)
     }

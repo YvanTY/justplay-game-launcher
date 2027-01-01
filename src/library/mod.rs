@@ -78,20 +78,32 @@ impl Missing {
             Missing::Drive {
                 letter,
                 label: Some(label),
-            } => format!("Connect drive {letter}: ({label})"),
+            } => tr!(
+                "Connect drive {letter}: ({label})",
+                letter = letter,
+                label = label
+            ),
             Missing::Drive {
                 letter,
                 label: None,
-            } => format!("Connect drive {letter}:"),
-            Missing::Files(_) => "Game files not found".into(),
+            } => tr!("Connect drive {letter}:", letter = letter),
+            Missing::Files(_) => tr!("Game files not found").into(),
         }
     }
 
     /// The message shown when Play is pressed anyway.
     pub fn play_message(&self, title: &str) -> String {
         match self {
-            Missing::Drive { .. } => format!("{} to play {title}", self.describe()),
-            Missing::Files(path) => format!("{title}: files not found at {}", path.display()),
+            Missing::Drive { .. } => tr!(
+                "{connect} to play {title}",
+                connect = self.describe(),
+                title = title,
+            ),
+            Missing::Files(path) => tr!(
+                "{title}: files not found at {path}",
+                path = path.display(),
+                title = title,
+            ),
         }
     }
 }
@@ -157,10 +169,10 @@ pub fn load(
     }
     for game in &games {
         if let Some(Missing::Files(path)) = &game.missing {
-            warnings.push(format!(
-                "{}: exe not found at {}",
-                game.title,
-                path.display()
+            warnings.push(tr!(
+                "{name}: exe not found at {path}",
+                name = game.title,
+                path = path.display(),
             ));
         }
     }
@@ -257,7 +269,13 @@ pub fn apply_art_folder(game: &mut Game, art_dir: &Path) {
 /// turns music off. The music there before moves to `_previous`, so nothing is lost and no
 /// other file shadows the new one. Returns the music file now in use.
 pub fn set_music(dir: &Path, staged: Option<&Path>) -> Result<Option<PathBuf>, String> {
-    let fail = |e: std::io::Error| format!("Could not change the music in {}: {e}", dir.display());
+    let fail = |e: std::io::Error| {
+        tr!(
+            "Could not change the music in {folder}: {e}",
+            folder = dir.display(),
+            e = e,
+        )
+    };
     std::fs::create_dir_all(dir).map_err(fail)?;
     let marker = dir.join("music.none");
     for extension in ["mp3", "ogg", "flac", "wav"] {
@@ -294,7 +312,13 @@ pub fn art_turned_off(dir: &Path, stem: &str) -> bool {
 /// one moves, so a failed copy leaves the slot as it was.
 pub fn replace_art(dir: &Path, stem: &str, source: Option<&Path>) -> Result<(), String> {
     const IMAGES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
-    let fail = |e: std::io::Error| format!("Could not change the art in {}: {e}", dir.display());
+    let fail = |e: std::io::Error| {
+        tr!(
+            "Could not change the art in {folder}: {e}",
+            folder = dir.display(),
+            e = e,
+        )
+    };
     std::fs::create_dir_all(dir).map_err(fail)?;
     let staged = match source {
         Some(source) => {
@@ -302,7 +326,12 @@ pub fn replace_art(dir: &Path, stem: &str, source: Option<&Path>) -> Result<(), 
                 .extension()
                 .map(|e| e.to_string_lossy().to_lowercase())
                 .filter(|e| IMAGES.contains(&e.as_str()))
-                .ok_or_else(|| format!("{} is not a PNG, JPEG or WebP image", source.display()))?;
+                .ok_or_else(|| {
+                    tr!(
+                        "{path} is not a PNG, JPEG or WebP image",
+                        path = source.display(),
+                    )
+                })?;
             let staged = dir.join(format!("{stem}.{extension}.part"));
             std::fs::copy(source, &staged).map_err(fail)?;
             Some((staged, dir.join(format!("{stem}.{extension}"))))
@@ -393,7 +422,10 @@ pub(crate) fn split_args(template: &str) -> Result<Vec<String>, String> {
         }
     }
     if in_quotes {
-        return Err(format!("unclosed quote in arguments: {template}"));
+        return Err(tr!(
+            "unclosed quote in arguments: {template}",
+            template = template
+        ));
     }
     if has_token {
         args.push(current);

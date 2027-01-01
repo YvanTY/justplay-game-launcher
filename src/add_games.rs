@@ -46,7 +46,7 @@ pub enum Place {
 impl Place {
     pub fn describe(&self) -> String {
         match self {
-            Place::AllDrives => "all drives".into(),
+            Place::AllDrives => tr!("all drives").into(),
             Place::Folder(path) => path.display().to_string(),
         }
     }
@@ -78,9 +78,9 @@ impl Purpose {
     /// The browser row and hint that use the folder being shown.
     pub fn use_label(&self) -> &'static str {
         match self {
-            Purpose::Games => "Look in this folder",
-            Purpose::EmulatorProgram => "The emulator is in this folder",
-            Purpose::EmulatorGames(_) => "The games are in this folder",
+            Purpose::Games => tr!("Look in this folder"),
+            Purpose::EmulatorProgram => tr!("The emulator is in this folder"),
+            Purpose::EmulatorGames(_) => tr!("The games are in this folder"),
         }
     }
 }
@@ -228,8 +228,8 @@ impl AddGames {
         rows.push(PlaceRow {
             kind: PlaceKind::AddEmulator,
             path: None,
-            title: "Add an emulator…".into(),
-            detail: "RPCS3, PCSX2, Ryujinx, yuzu, Dolphin, DuckStation, PPSSPP or Cemu".into(),
+            title: tr!("Add an emulator…").into(),
+            detail: tr!("RPCS3, PCSX2, Ryujinx, yuzu, Dolphin, DuckStation, PPSSPP or Cemu").into(),
         });
         // Starts on "Add an emulator…": that's what this screen is opened for.
         self.place_focus = rows.len() - 1;
@@ -251,7 +251,7 @@ impl AddGames {
         let mut rows = vec![PlaceRow {
             kind: PlaceKind::AllDrives,
             path: None,
-            title: "All drives".into(),
+            title: tr!("All drives").into(),
             detail: drives
                 .iter()
                 .map(|l| format!("{l}:"))
@@ -268,8 +268,8 @@ impl AddGames {
         rows.push(PlaceRow {
             kind: PlaceKind::Browse,
             path: None,
-            title: "Choose a folder…".into(),
-            detail: "Browse your drives with the controller".into(),
+            title: tr!("Choose a folder…").into(),
+            detail: tr!("Browse your drives with the controller").into(),
         });
         // Start on the place the last scan used.
         self.place_focus = rows
@@ -479,7 +479,7 @@ fn drive_row(letter: char) -> PlaceRow {
             Some(label) => format!("{letter}:  {label}"),
             None => format!("{letter}:"),
         },
-        detail: "Drive".into(),
+        detail: tr!("Drive").into(),
         path: Some(root),
     }
 }

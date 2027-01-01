@@ -57,6 +57,8 @@ on the wrong screen, sound coming out of the wrong speakers.
 - **Light:** about 0% CPU when idle; while a game runs the launcher stops drawing and frees
   its images.
 - **Mouse too:** click, scroll and right-click to go back, for when the pad is out of reach.
+- **In your language:** English or Spanish, switched in Settings without a restart; more can be
+  added (see [Languages](#languages)).
 - **Stays up to date:** checks once a day for a new version and offers it in Settings.
 
 ## Requirements
@@ -114,6 +116,18 @@ extensions = ["nsp", "xci"]
 [art]                         # optional, for many more covers and backgrounds
 steamgriddb_key = "your key"
 ```
+
+## Languages
+
+Each language is one file in `lang/`, such as `lang/es.toml`. To add one:
+
+1. Copy `lang/es.toml` to `lang/<code>.toml` (`fr`, `pt-BR`...).
+2. Set `name` to the language's own name and translate the right side of each line, keeping the
+   `{placeholders}`.
+3. Build: the language appears in Settings. `cargo test` lists any missing or unused text.
+
+In the code, write new texts in English inside `tr!("...")` (Rust) or `Tr.t("...")` (Slint), then
+add them to every file in `lang/`. A text with no translation shows in English.
 
 ## Controls
 

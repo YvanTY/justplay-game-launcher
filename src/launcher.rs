@@ -69,13 +69,19 @@ pub fn start(
         .args(&launch.args)
         .current_dir(&dir)
         .spawn()
-        .map_err(|e| format!("Could not start {}: {e}", launch.exe.display()))?;
+        .map_err(|e| {
+            tr!(
+                "Could not start {program}: {e}",
+                program = launch.exe.display(),
+                e = e
+            )
+        })?;
     let root_pid = child.id();
     let watch_dir = dir.clone();
     std::thread::Builder::new()
         .name("game-watch".into())
         .spawn(move || on_end(watch(&mut child, &watch_dir)))
-        .map_err(|e| format!("Could not watch the game: {e}"))?;
+        .map_err(|e| tr!("Could not watch the game: {e}", e = e))?;
     Ok(Running { dir, root_pid })
 }
 
@@ -91,13 +97,13 @@ fn start_with_steam(
     Command::new("explorer")
         .arg(&url)
         .spawn()
-        .map_err(|e| format!("Could not ask Steam to start the game: {e}"))?;
+        .map_err(|e| tr!("Could not ask Steam to start the game: {e}", e = e))?;
     let dir = app.dir.clone();
     let watch_dir = dir.clone();
     std::thread::Builder::new()
         .name("game-watch".into())
         .spawn(move || on_end(watch_steam_game(&watch_dir)))
-        .map_err(|e| format!("Could not watch the game: {e}"))?;
+        .map_err(|e| tr!("Could not watch the game: {e}", e = e))?;
     Ok(Running { dir, root_pid: 0 })
 }
 
@@ -106,7 +112,7 @@ fn watch_steam_game(dir: &Path) -> Ended {
     let asked = Instant::now();
     while processes_in(dir).is_empty() {
         if asked.elapsed() > STEAM_START {
-            return Ended::Failed("Steam didn't start the game".into());
+            return Ended::Failed(tr!("Steam didn't start the game").into());
         }
         std::thread::sleep(Duration::from_secs(1));
     }
@@ -140,10 +146,10 @@ fn watch(child: &mut Child, dir: &Path) -> Ended {
         Ok(status) if !status.success() && !followed && started.elapsed() < QUICK_EXIT => {
             let code = status
                 .code()
-                .map_or_else(|| "unknown".into(), |c| c.to_string());
-            Ended::Failed(format!("closed right away (exit code {code})"))
+                .map_or_else(|| tr!("unknown").into(), |c| c.to_string());
+            Ended::Failed(tr!("closed right away (exit code {code})", code = code))
         }
-        Err(e) => Ended::Failed(format!("could not be watched: {e}")),
+        Err(e) => Ended::Failed(tr!("could not be watched: {e}", e = e)),
         _ => Ended::Normally,
     }
 }
@@ -268,7 +274,10 @@ pub fn sleep() -> Result<(), String> {
     if unsafe { SetSuspendState(false, false, false) } {
         Ok(())
     } else {
-        Err(format!("Sleep failed: {}", std::io::Error::last_os_error()))
+        Err(tr!(
+            "Sleep failed: {error}",
+            error = std::io::Error::last_os_error()
+        ))
     }
 }
 
@@ -289,7 +298,7 @@ fn run_shutdown(mode: &str) -> Result<(), String> {
         .args([mode, "/t", "0"])
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("Could not run shutdown: {e}"))
+        .map_err(|e| tr!("Could not run shutdown: {e}", e = e))
 }
 
 /// Process ids whose executable lives inside `dir` (excluding the launcher itself).

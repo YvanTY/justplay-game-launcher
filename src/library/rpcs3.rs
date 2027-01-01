@@ -19,7 +19,10 @@ pub fn scan(config: &Rpcs3Config, cache: &Cache, warnings: &mut Vec<String>) -> 
             // RPCS3 itself is on the unplugged drive: show what it had last time, greyed out.
             return cache.games_on("PS3");
         }
-        warnings.push(format!("RPCS3 not found at {}", config.exe.display()));
+        warnings.push(tr!(
+            "RPCS3 not found at {path}",
+            path = config.exe.display()
+        ));
         return Vec::new();
     };
     let hdd_games = root.join("dev_hdd0").join("game");
@@ -46,8 +49,10 @@ pub fn scan(config: &Rpcs3Config, cache: &Cache, warnings: &mut Vec<String>) -> 
                         || path.display().to_string(),
                         |n| n.to_string_lossy().into_owned(),
                     );
-                    warnings.push(format!(
-                        "PS3 game {serial} is missing (moved or deleted?): {name}"
+                    warnings.push(tr!(
+                        "PS3 game {serial} is missing (moved or deleted?): {name}",
+                        serial = serial,
+                        name = name,
                     ));
                     continue;
                 }
@@ -59,7 +64,11 @@ pub fn scan(config: &Rpcs3Config, cache: &Cache, warnings: &mut Vec<String>) -> 
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => warnings.push(format!("Could not read {}: {e}", list_path.display())),
+        Err(e) => warnings.push(tr!(
+            "Could not read {path}: {e}",
+            path = list_path.display(),
+            e = e,
+        )),
     }
 
     // PSN titles installed into RPCS3 itself; "HG" excludes patches ("GD") and save data.
@@ -78,8 +87,9 @@ pub fn scan(config: &Rpcs3Config, cache: &Cache, warnings: &mut Vec<String>) -> 
             }
             let eboot = dir.join("USRDIR").join("EBOOT.BIN");
             if !eboot.is_file() {
-                warnings.push(format!(
-                    "PS3 game {serial} is installed in RPCS3 but has no EBOOT.BIN"
+                warnings.push(tr!(
+                    "PS3 game {serial} is installed in RPCS3 but has no EBOOT.BIN",
+                    serial = serial,
                 ));
                 continue;
             }

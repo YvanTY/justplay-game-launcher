@@ -67,7 +67,7 @@ pub fn open_page(page: &str) -> Result<(), String> {
         .arg(page)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("Could not open the browser: {e}"))
+        .map_err(|e| tr!("Could not open the browser: {e}", e = e))
 }
 
 #[cfg(test)]
