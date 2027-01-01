@@ -21,6 +21,16 @@ export global Mouse {
     callback moved();
 }
 
+// The texts in the current language: `Tr.t("Play")`. main.rs answers `lookup` from src/i18n.rs
+// and raises `revision` when the language changes, so every text on screen is asked for again.
+export global Tr {
+    in-out property <int> revision;
+    pure callback lookup(string, int) -> string;
+    public pure function t(english: string) -> string {
+        return lookup(english, revision);
+    }
+}
+
 // A clickable area. Right click and the wheel work over it too.
 component Hit inherits TouchArea {
     in property <Target> target;
@@ -217,7 +227,7 @@ component RemapRowView inherits Rectangle {
             }
 
             Text {
-                text: data.value == "" ? "Default" : data.value;
+                text: data.value == "" ? Tr.t("Default") : data.value;
                 font-size: 16 * u;
                 color: data.value == "" ? #ffffff4d : #8cc4ff;
                 overflow: elide;
@@ -489,7 +499,7 @@ component ArtThumbView inherits Rectangle {
     if !data.has-image: Text {
         width: parent.width;
         height: parent.height;
-        text: "None";
+        text: Tr.t("None");
         font-size: 24 * u;
         color: #ffffff8c;
         horizontal-alignment: center;
@@ -505,7 +515,7 @@ component ArtThumbView inherits Rectangle {
         in-use-text := Text {
             width: parent.width;
             height: parent.height;
-            text: "In use";
+            text: Tr.t("In use");
             font-size: 15 * u;
             font-weight: 700;
             color: white;
@@ -767,14 +777,14 @@ export component AppWindow inherits Window {
     // 0 results, 1 where to look, 2 folder browser
     in property <int> add-mode;
     // The folder browser's "use this folder" label (games, an emulator, its games).
-    in property <string> add-use-label: "Look in this folder";
+    in property <string> add-use-label;
     // Emulators list: the selected emulator was set up here, so Y removes it.
     in property <bool> add-can-remove;
     in property <[ArtRow]> art-rows;
     in property <int> art-slot;
     in property <string> art-title;
     in property <string> art-status;
-    in property <string> add-title: "Add games";
+    in property <string> add-title;
     in property <string> add-place;
     in property <string> toast;
     in property <bool> toast-visible;
@@ -980,7 +990,7 @@ export component AppWindow inherits Window {
     if icons.length == 0 && !library-empty: Text {
         x: margin;
         y: row-y + 40 * u;
-        text: "No games here yet";
+        text: Tr.t("No games here yet");
         font-size: 30 * u;
         font-weight: 300;
         color: #ffffffb3;
@@ -995,14 +1005,14 @@ export component AppWindow inherits Window {
         alignment: start;
         spacing: 22 * u;
         Text {
-            text: "Welcome to JustPlay";
+            text: Tr.t("Welcome to JustPlay");
             font-size: 64 * u;
             font-weight: 600;
             color: white;
         }
 
         Text {
-            text: "Let's find your games. JustPlay looks through your drives for installed games, and you pick the ones to add.";
+            text: Tr.t("Let's find your games. JustPlay looks through your drives for installed games, and you pick the ones to add.");
             font-size: 28 * u;
             font-weight: 300;
             color: #ffffffcc;
@@ -1031,7 +1041,7 @@ export component AppWindow inherits Window {
                     }
 
                     Text {
-                        text: "Find my games";
+                        text: Tr.t("Find my games");
                         font-size: 30 * u;
                         font-weight: 600;
                         color: white;
@@ -1052,7 +1062,7 @@ export component AppWindow inherits Window {
         }
 
         Text {
-            text: "You can also add a game's folder yourself, or set up emulators and controllers, from the menu (≡).";
+            text: Tr.t("You can also add a game's folder yourself, or set up emulators and controllers, from the menu (≡).");
             font-size: 22 * u;
             color: #ffffff80;
             wrap: word-wrap;
@@ -1108,7 +1118,7 @@ export component AppWindow inherits Window {
                 }
 
                 Text {
-                    text: selected-running ? "Resume" : "Play";
+                    text: selected-running ? Tr.t("Resume") : Tr.t("Play");
                     font-size: 28 * u;
                     font-weight: 600;
                     color: zone == Zone.actions && action-index == 0 ? black : white;
@@ -1148,7 +1158,7 @@ export component AppWindow inherits Window {
     if recent.length > 0: Text {
         x: margin;
         y: 770 * u;
-        text: "Recently played";
+        text: Tr.t("Recently played");
         font-size: 24 * u;
         font-weight: 300;
         color: #ffffffcc;
@@ -1179,19 +1189,19 @@ export component AppWindow inherits Window {
         spacing: 32 * u;
         ButtonHint {
             key: "A";
-            label: library-empty ? "Find my games" : zone == Zone.tabs ? (gear-focused ? "Menu" : "Open") : "Play";
+            label: library-empty ? Tr.t("Find my games") : zone == Zone.tabs ? (gear-focused ? Tr.t("Menu") : Tr.t("Open")) : Tr.t("Play");
             u: u;
         }
 
         if !library-empty: ButtonHint {
             key: "Y";
-            label: "Options";
+            label: Tr.t("Options");
             u: u;
         }
 
         if !library-empty: ButtonHint {
             key: "LT/RT";
-            label: "Jump";
+            label: Tr.t("Jump");
             u: u;
         }
 
@@ -1212,7 +1222,7 @@ export component AppWindow inherits Window {
                 }
 
                 Text {
-                    text: "Quit";
+                    text: Tr.t("Quit");
                     color: #ffffffa6;
                     font-size: 20 * u;
                     vertical-alignment: center;
@@ -1226,7 +1236,7 @@ export component AppWindow inherits Window {
 
         ButtonHint {
             key: "≡";
-            label: "Menu";
+            label: Tr.t("Menu");
             u: u;
         }
     }
@@ -1310,14 +1320,14 @@ export component AppWindow inherits Window {
 
         if overlay == 1: Rectangle {
             property <[{glyph: string, label: string}]> items: [
-                { glyph: "\u{E713}", label: "Settings" },
-                { glyph: "\u{E7FC}", label: "Controllers" },
-                { glyph: "\u{ECCD}", label: "Add games" },
-                { glyph: "\u{E990}", label: "Emulators" },
-                { glyph: "\u{E72C}", label: "Rescan library" },
-                { glyph: "\u{E7E8}", label: "Power" },
-                { glyph: "\u{E921}", label: "Minimize" },
-                { glyph: "\u{E8BB}", label: "Exit launcher" },
+                { glyph: "\u{E713}", label: Tr.t("Settings") },
+                { glyph: "\u{E7FC}", label: Tr.t("Controllers") },
+                { glyph: "\u{ECCD}", label: Tr.t("Add games") },
+                { glyph: "\u{E990}", label: Tr.t("Emulators") },
+                { glyph: "\u{E72C}", label: Tr.t("Rescan library") },
+                { glyph: "\u{E7E8}", label: Tr.t("Power") },
+                { glyph: "\u{E921}", label: Tr.t("Minimize") },
+                { glyph: "\u{E8BB}", label: Tr.t("Exit launcher") },
             ];
             for item[i] in items: PanelTile {
                 x: 56 * u + Math.mod(i, 2) * 264 * u;
@@ -1336,11 +1346,11 @@ export component AppWindow inherits Window {
         }
 
         if overlay == 2: Rectangle {
-            property <[string]> items: ["Sleep", "Restart", "Shut down", "Cancel"];
+            property <[string]> items: [Tr.t("Sleep"), Tr.t("Restart"), Tr.t("Shut down"), Tr.t("Cancel")];
             Text {
                 x: 56 * u;
                 y: 250 * u;
-                text: "Power";
+                text: Tr.t("Power");
                 font-size: 34 * u;
                 font-weight: 600;
                 color: white;
@@ -1370,8 +1380,19 @@ export component AppWindow inherits Window {
     }
 
     if overlay == 3: Rectangle {
-        property <[string]> labels: ["UI sounds volume", "Music volume", "Background dimming", "Launcher screen", "Games play on", "Game sound", "Xbox controller for all games", "Hide the real controller", "Control the PC with the controller"];
-        property <length> pitch: 84 * u;
+        property <[string]> labels: [
+            Tr.t("UI sounds volume"),
+            Tr.t("Music volume"),
+            Tr.t("Background dimming"),
+            Tr.t("Launcher screen"),
+            Tr.t("Games play on"),
+            Tr.t("Game sound"),
+            Tr.t("Xbox controller for all games"),
+            Tr.t("Hide the real controller"),
+            Tr.t("Control the PC with the controller"),
+            Tr.t("Language"),
+        ];
+        property <length> pitch: 78 * u;
         Hit { }
 
         x: (root.width - self.width) / 2;
@@ -1385,7 +1406,7 @@ export component AppWindow inherits Window {
         Text {
             x: 56 * u;
             y: 44 * u;
-            text: "Settings";
+            text: Tr.t("Settings");
             font-size: 40 * u;
             font-weight: 600;
             color: white;
@@ -1465,7 +1486,7 @@ export component AppWindow inherits Window {
         Text {
             x: 56 * u;
             y: parent.height - 70 * u;
-            text: "Left / Right to change  ·  B to go back";
+            text: Tr.t("Left / Right to change  ·  B to go back");
             font-size: 22 * u;
             color: #ffffff80;
         }
@@ -1518,7 +1539,7 @@ export component AppWindow inherits Window {
         Text {
             x: margin;
             y: 40 * u;
-            text: "Controllers";
+            text: Tr.t("Controllers");
             font-size: 40 * u;
             font-weight: 600;
             color: white;
@@ -1609,7 +1630,7 @@ export component AppWindow inherits Window {
             width: 500 * u;
             height: 48 * u;
             spacing: 10 * u;
-            for mode[i] in ["Test", "Focus", "Remap all"]: Rectangle {
+            for mode[i] in [Tr.t("Test"), Tr.t("Focus"), Tr.t("Remap all")]: Rectangle {
                 border-radius: 24 * u;
                 background: i == controllers-mode ? #2d8cff : mode-hit.has-hover && Mouse.visible ? #ffffff2e : #ffffff12;
                 border-width: 1px;
@@ -1636,7 +1657,7 @@ export component AppWindow inherits Window {
         Text {
             x: root.width - margin - self.width;
             y: 100 * u;
-            text: "Hold LT / RT to switch";
+            text: Tr.t("Hold LT / RT to switch");
             font-size: 18 * u;
             color: #ffffff66;
         }
@@ -1717,7 +1738,7 @@ export component AppWindow inherits Window {
             alignment: end;
             spacing: 32 * u;
             if !run-active && controllers-mode == 0: Text {
-                text: "Press any button to test it  ·  Click a button on the controller to remap it  ·  Click a row to add a key";
+                text: Tr.t("Press any button to test it  ·  Click a button on the controller to remap it  ·  Click a row to add a key");
                 color: #ffffff80;
                 font-size: 19 * u;
                 vertical-alignment: center;
@@ -1725,7 +1746,7 @@ export component AppWindow inherits Window {
 
             if !run-active && controllers-mode == 1: ButtonHint {
                 key: "A";
-                label: "Remap";
+                label: Tr.t("Remap");
                 u: u;
             }
 
@@ -1745,7 +1766,7 @@ export component AppWindow inherits Window {
                     }
 
                     Text {
-                        text: "Add a key";
+                        text: Tr.t("Add a key");
                         color: #ffffffa6;
                         font-size: 20 * u;
                         vertical-alignment: center;
@@ -1760,7 +1781,7 @@ export component AppWindow inherits Window {
 
             if !run-active && controllers-mode == 1: ButtonHint {
                 key: "Y";
-                label: "Clear added keys";
+                label: Tr.t("Clear added keys");
                 u: u;
             }
 
@@ -1776,7 +1797,7 @@ export component AppWindow inherits Window {
                 }
 
                 Text {
-                    text: run-active ? "Hold to stop" : "Hold to exit";
+                    text: run-active ? Tr.t("Hold to stop") : Tr.t("Hold to exit");
                     color: #ffffffa6;
                     font-size: 20 * u;
                     vertical-alignment: center;
@@ -1821,28 +1842,28 @@ export component AppWindow inherits Window {
                     alignment: center;
                     spacing: 16 * u;
                     if run-kind == 1 && run-can-back: CommandButton {
-                        label: "Back";
+                        label: Tr.t("Back");
                         command: 0;
                         u: u;
                     }
                     if run-kind == 1: CommandButton {
-                        label: "Skip";
+                        label: Tr.t("Skip");
                         command: 1;
                         u: u;
                     }
                     if run-kind == 2: CommandButton {
-                        label: "Use it";
+                        label: Tr.t("Use it");
                         command: 3;
                         primary: true;
                         u: u;
                     }
                     if run-kind == 2: CommandButton {
-                        label: "Press again";
+                        label: Tr.t("Press again");
                         command: 4;
                         u: u;
                     }
                     CommandButton {
-                        label: run-kind == 0 ? "Cancel" : "Stop";
+                        label: run-kind == 0 ? Tr.t("Cancel") : Tr.t("Stop");
                         command: 2;
                         u: u;
                     }
@@ -1911,7 +1932,7 @@ export component AppWindow inherits Window {
                     }
 
                     Text {
-                        text: "Waiting a few seconds… press nothing to cancel";
+                        text: Tr.t("Waiting a few seconds… press nothing to cancel");
                         font-size: 20 * u;
                         color: #ffffff80;
                         horizontal-alignment: center;
@@ -1921,12 +1942,12 @@ export component AppWindow inherits Window {
                         alignment: center;
                         spacing: 16 * u;
                         if capture-can-clear: CommandButton {
-                            label: "Remove added keys";
+                            label: Tr.t("Remove added keys");
                             command: 6;
                             u: u;
                         }
                         CommandButton {
-                            label: "Cancel";
+                            label: Tr.t("Cancel");
                             command: 5;
                             u: u;
                         }
@@ -1991,7 +2012,7 @@ export component AppWindow inherits Window {
             }
 
             Text {
-                text: "·  LB to change";
+                text: Tr.t("·  LB to change");
                 font-size: 19 * u;
                 color: #ffffff73;
                 vertical-alignment: center;
@@ -2029,7 +2050,7 @@ export component AppWindow inherits Window {
             }
 
             Text {
-                text: add-mode != 0 ? "This folder has no subfolders" : add-scanning ? "Looking through " + add-place.to-lowercase() : "Nothing new to add here";
+                text: add-mode != 0 ? Tr.t("This folder has no subfolders") : add-scanning ? add-place : Tr.t("Nothing new to add here");
                 font-size: 30 * u;
                 font-weight: 300;
                 color: #ffffffcc;
@@ -2037,7 +2058,7 @@ export component AppWindow inherits Window {
             }
 
             Text {
-                text: add-mode != 0 ? "Press Y to look in it anyway, or B to go up" : add-scanning ? "External drives count too, as long as they are plugged in" : "Press LB to look somewhere else, or RB to look again";
+                text: add-mode != 0 ? Tr.t("Press Y to look in it anyway, or B to go up") : add-scanning ? Tr.t("External drives count too, as long as they are plugged in") : Tr.t("Press LB to look somewhere else, or RB to look again");
                 font-size: 20 * u;
                 color: #ffffff73;
                 horizontal-alignment: center;
@@ -2053,37 +2074,37 @@ export component AppWindow inherits Window {
             spacing: 30 * u;
             ButtonHint {
                 key: "A";
-                label: "Add";
+                label: Tr.t("Add");
                 u: u;
             }
 
             ButtonHint {
                 key: "← →";
-                label: "Other exe";
+                label: Tr.t("Other exe");
                 u: u;
             }
 
             ButtonHint {
                 key: "Y";
-                label: "Ignore / restore";
+                label: Tr.t("Ignore / restore");
                 u: u;
             }
 
             ButtonHint {
                 key: "LB";
-                label: "Where to look";
+                label: Tr.t("Where to look");
                 u: u;
             }
 
             ButtonHint {
                 key: "RB";
-                label: "Look again";
+                label: Tr.t("Look again");
                 u: u;
             }
 
             ButtonHint {
                 key: "B";
-                label: "Back";
+                label: Tr.t("Back");
                 u: u;
             }
         }
@@ -2097,13 +2118,13 @@ export component AppWindow inherits Window {
             spacing: 30 * u;
             ButtonHint {
                 key: "A";
-                label: "Choose";
+                label: Tr.t("Choose");
                 u: u;
             }
 
             ButtonHint {
                 key: "B";
-                label: "Back";
+                label: Tr.t("Back");
                 u: u;
             }
         }
@@ -2117,7 +2138,7 @@ export component AppWindow inherits Window {
             spacing: 30 * u;
             ButtonHint {
                 key: "A";
-                label: "Open";
+                label: Tr.t("Open");
                 u: u;
             }
 
@@ -2129,7 +2150,7 @@ export component AppWindow inherits Window {
 
             ButtonHint {
                 key: "B";
-                label: "Up";
+                label: Tr.t("Up");
                 u: u;
             }
         }
@@ -2143,19 +2164,19 @@ export component AppWindow inherits Window {
             spacing: 30 * u;
             ButtonHint {
                 key: "A";
-                label: "Choose";
+                label: Tr.t("Choose");
                 u: u;
             }
 
             if add-can-remove: ButtonHint {
                 key: "Y";
-                label: "Remove";
+                label: Tr.t("Remove");
                 u: u;
             }
 
             ButtonHint {
                 key: "B";
-                label: "Back";
+                label: Tr.t("Back");
                 u: u;
             }
         }
@@ -2175,17 +2196,17 @@ export component AppWindow inherits Window {
         background: @radial-gradient(circle, #1a2744 0%, #0d1320 45%, #080b12 100%);
         Hit { }
 
-        Text {
+        art-heading := Text {
             x: margin;
             y: 40 * u;
-            text: "Choose art";
+            text: Tr.t("Choose art");
             font-size: 40 * u;
             font-weight: 600;
             color: white;
         }
 
         Text {
-            x: margin + 230 * u;
+            x: margin + art-heading.preferred-width + 30 * u;
             y: 52 * u;
             width: root.width - self.x - margin;
             text: art-title;
@@ -2270,25 +2291,25 @@ export component AppWindow inherits Window {
             spacing: 30 * u;
             ButtonHint {
                 key: "← →";
-                label: "Choose";
+                label: Tr.t("Choose");
                 u: u;
             }
 
             ButtonHint {
                 key: "↑ ↓";
-                label: "Cover / Background / Logo / Music";
+                label: Tr.t("Cover / Background / Logo / Music");
                 u: u;
             }
 
             ButtonHint {
                 key: "A";
-                label: "Use this";
+                label: Tr.t("Use this");
                 u: u;
             }
 
             ButtonHint {
                 key: "B";
-                label: "Done";
+                label: Tr.t("Done");
                 u: u;
             }
         }
@@ -2344,7 +2365,7 @@ export component AppWindow inherits Window {
             Text {
                 x: 48 * u;
                 y: 44 * u;
-                text: dialog-is-driver ? "Set up Xbox controller support?" : "Quit JustPlay?";
+                text: dialog-is-driver ? Tr.t("Set up Xbox controller support?") : Tr.t("Quit JustPlay?");
                 font-size: 40 * u;
                 font-weight: 600;
                 color: white;
@@ -2355,14 +2376,14 @@ export component AppWindow inherits Window {
                 y: 108 * u;
                 width: parent.width - 96 * u;
                 text: dialog-is-driver
-                    ? "This game expects an Xbox controller. JustPlay can install the free ViGEmBus driver so your controller works as one (Windows asks for permission once)."
-                    : "You can start JustPlay again any time from its shortcut.";
+                    ? Tr.t("This game expects an Xbox controller. JustPlay can install the free ViGEmBus driver so your controller works as one (Windows asks for permission once).")
+                    : Tr.t("You can start JustPlay again any time from its shortcut.");
                 font-size: 22 * u;
                 color: #ffffff99;
                 wrap: word-wrap;
             }
 
-            for choice[i] in dialog-is-driver ? ["Install", "Play without it"] : ["Quit", "Cancel"]: Rectangle {
+            for choice[i] in dialog-is-driver ? [Tr.t("Install"), Tr.t("Play without it")] : [Tr.t("Quit"), Tr.t("Cancel")]: Rectangle {
                 property <bool> focused: i == dialog-index;
                 x: 48 * u + i * 340 * u;
                 y: parent.height - 120 * u;
@@ -2418,7 +2439,7 @@ export component AppWindow inherits Window {
             Text {
                 x: 44 * u;
                 y: 40 * u;
-                text: "Switch game";
+                text: Tr.t("Switch game");
                 font-size: 38 * u;
                 font-weight: 600;
                 color: white;
@@ -2489,7 +2510,7 @@ export component AppWindow inherits Window {
                     playing-text := Text {
                         width: parent.width;
                         height: parent.height;
-                        text: "Playing";
+                        text: Tr.t("Playing");
                         font-size: 20 * u;
                         font-weight: 600;
                         color: white;
@@ -2503,8 +2524,8 @@ export component AppWindow inherits Window {
                 x: 44 * u;
                 y: parent.height - 56 * u;
                 text: switch-has-running
-                    ? "A to switch (the game playing closes)  ·  B to go back"
-                    : "A to play  ·  B to go back";
+                    ? Tr.t("A to switch (the game playing closes)  ·  B to go back")
+                    : Tr.t("A to play  ·  B to go back");
                 font-size: 22 * u;
                 color: #ffffff80;
             }
@@ -2590,7 +2611,7 @@ export component AppWindow inherits Window {
             Text {
                 x: 40 * u;
                 y: parent.height - 64 * u;
-                text: "A type  ·  B delete  ·  Y shift  ·  RB space  ·  Start done  ·  Done on an empty name restores the original";
+                text: Tr.t("A type  ·  B delete  ·  Y shift  ·  RB space  ·  Start done  ·  Done on an empty name restores the original");
                 font-size: 20 * u;
                 color: #ffffff80;
             }

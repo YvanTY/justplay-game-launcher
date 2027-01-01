@@ -1,6 +1,9 @@
 // Release builds run without a console window; debug builds keep it for logs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[macro_use]
+mod i18n;
+
 mod add_games;
 mod art_picker;
 mod audio;
@@ -211,6 +214,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut problems = Vec::new();
     let state_path = data_dir.join("state.json");
     let (mut state, state_problem) = State::load(&state_path);
+    i18n::set(&state.language);
+    show_language(&ui);
     // 2: Steam editions and subtitles, then PCGamingWiki for games Steam no longer sells.
     // 3: the Microsoft Store and SteamGridDB, and plain-word searches.
     // Saved at once only if state.json was read fine: a file that was locked or unreadable
@@ -252,7 +257,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let audio = match Audio::start() {
         Ok(audio) => Some(Rc::new(audio)),
         Err(e) => {
-            problems.push(format!("Sound is off: {e}"));
+            problems.push(tr!("Sound is off: {e}", e = e));
             None
         }
     };
@@ -356,7 +361,7 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         if let Some(first) = problems.first() {
             let more = if problems.len() > 1 {
-                format!(" (+{} more)", problems.len() - 1)
+                tr!(" (+{count} more)", count = problems.len() - 1)
             } else {
                 String::new()
             };
@@ -1073,6 +1078,15 @@ fn apply_effects(ui: &AppWindow, app_rc: &Rc<RefCell<App>>, effects: &[Effect]) 
     }
 }
 
+/// Home and Favorites in the current language; the other tabs are named after their platform.
+fn tab_name(name: &str) -> &str {
+    match name {
+        home::HOME_TAB => tr!("Home"),
+        home::FAVORITES_TAB => tr!("Favorites"),
+        platform => platform,
+    }
+}
+
 /// Tab bar, the current tab's game row and the recently played cards.
 fn push_tabs(ui: &AppWindow, app: &mut App) {
     let App { home, images, .. } = app;
@@ -1080,7 +1094,7 @@ fn push_tabs(ui: &AppWindow, app: &mut App) {
         .tabs
         .iter()
         .map(|t| TabInfo {
-            name: t.name.as_str().into(),
+            name: tab_name(&t.name).into(),
             count: t.games.len() as i32,
         })
         .collect();
@@ -1151,23 +1165,23 @@ fn push_scalars(ui: &AppWindow, home: &Home) {
             .sheet_items()
             .iter()
             .map(|item| match item {
-                SheetItem::Play => "Play".into(),
-                SheetItem::Resume => "Resume".into(),
-                SheetItem::CloseGame => "Close game".into(),
+                SheetItem::Play => tr!("Play").into(),
+                SheetItem::Resume => tr!("Resume").into(),
+                SheetItem::CloseGame => tr!("Close game").into(),
                 SheetItem::ControllerMode => match home.controller_mode(sheet.game) {
-                    ControllerMode::Xbox => "Controller: Xbox for every pad".into(),
+                    ControllerMode::Xbox => tr!("Controller: Xbox for every pad").into(),
                     ControllerMode::PlaystationNative => {
-                        "Controller: PlayStation pads native".into()
+                        tr!("Controller: PlayStation pads native").into()
                     }
-                    ControllerMode::Off => "Controller: game reads pads itself".into(),
+                    ControllerMode::Off => tr!("Controller: game reads pads itself").into(),
                 },
                 SheetItem::ToggleFavorite if home.is_favorite(sheet.game) => {
-                    "Remove from Favorites".into()
+                    tr!("Remove from Favorites").into()
                 }
-                SheetItem::ToggleFavorite => "Add to Favorites".into(),
-                SheetItem::Remove => "Remove from library".into(),
-                SheetItem::ChangeArt => "Change art".into(),
-                SheetItem::Rename => "Rename".into(),
+                SheetItem::ToggleFavorite => tr!("Add to Favorites").into(),
+                SheetItem::Remove => tr!("Remove from library").into(),
+                SheetItem::ChangeArt => tr!("Change art").into(),
+                SheetItem::Rename => tr!("Rename").into(),
             })
             .collect();
         ui.set_sheet_items(ModelRc::new(VecModel::from(items)));
@@ -1296,9 +1310,14 @@ fn drain_background(ui: &AppWindow, app: &mut App) {
                             app.reach_stuck.extend(stuck);
                             let count = back.len();
                             if count > 0 {
-                                let games = if count == 1 { "game is" } else { "games are" };
-                                app.toasts
-                                    .show(ui, format!("{count} {games} available again"));
+                                app.toasts.show(
+                                    ui,
+                                    if count == 1 {
+                                        tr!("1 game is available again").into()
+                                    } else {
+                                        tr!("{count} games are available again", count = count)
+                                    },
+                                );
                             }
                         }
                         Err(e) => diag::log(&e),
@@ -1318,9 +1337,9 @@ fn drain_background(ui: &AppWindow, app: &mut App) {
                     if first_time {
                         app.toasts.show(
                             ui,
-                            format!(
-                                "JustPlay {} is available · Settings to download",
-                                latest.version
+                            tr!(
+                                "JustPlay {version} is available · Settings to download",
+                                version = latest.version,
                             ),
                         );
                     }
@@ -1374,7 +1393,7 @@ fn drain_background(ui: &AppWindow, app: &mut App) {
 
 /// The ViGEmBus installer finished: start the game that was waiting for it, or say why not.
 fn on_off(on: bool) -> SharedString {
-    if on { "On".into() } else { "Off".into() }
+    if on { tr!("On").into() } else { tr!("Off").into() }
 }
 
 fn driver_installed(
@@ -1388,12 +1407,12 @@ fn driver_installed(
         let text = match result {
             Ok(driver::Installed::Ready) => {
                 diag::log("HidHide installed and ready");
-                "Done: while a controller plays as an Xbox controller, other apps see only that"
+                tr!("Done: while a controller plays as an Xbox controller, other apps see only that")
                     .to_string()
             }
             Ok(driver::Installed::NeedsRestart) => {
                 diag::log("HidHide installed; it starts after a restart");
-                "HidHide is installed: restart Windows to finish setting it up".to_string()
+                tr!("HidHide is installed: restart Windows to finish setting it up").to_string()
             }
             Err(e) => {
                 diag::log(&format!("HidHide install failed: {e}"));
@@ -1403,7 +1422,7 @@ fn driver_installed(
                     diag::log(&e);
                 }
                 push_menus(ui, app);
-                format!("Hiding the real controller couldn't be set up: {e}")
+                tr!("Hiding the real controller couldn't be set up: {e}", e = e)
             }
         };
         app.toasts.show(ui, text);
@@ -1417,7 +1436,7 @@ fn driver_installed(
         Ok(driver::Installed::Ready) => {
             diag::log("ViGEmBus driver installed and ready");
             app.toasts
-                .show(ui, "Xbox controller support is ready".into());
+                .show(ui, tr!("Xbox controller support is ready").into());
             if let Some(game) = game {
                 start_game(ui, app, game);
             }
@@ -1426,15 +1445,18 @@ fn driver_installed(
             let text = match outcome {
                 Ok(_) => {
                     diag::log("ViGEmBus driver installed; it starts after a restart");
-                    "Xbox controller support is installed and works after Windows restarts. \
-                     Press Play to start without it for now"
-                        .to_string()
+                    tr!(
+                        "Xbox controller support is installed and works after Windows restarts. \
+                         Press Play to start without it for now"
+                    )
+                    .to_string()
                 }
                 Err(e) => {
                     diag::log(&format!("ViGEmBus driver install failed: {e}"));
-                    format!(
+                    tr!(
                         "Xbox controller support couldn't be set up: {e}. \
-                         Press Play to start without it"
+                         Press Play to start without it",
+                        e = e,
                     )
                 }
             };
@@ -1553,7 +1575,10 @@ fn rename_game(ui: &AppWindow, app: &mut App, id: &str, text: String) {
         play_sound(app, Sound::Bump);
         app.toasts.show(
             ui,
-            format!("Another game already uses the name {wanted}: pick a different one"),
+            tr!(
+                "Another game already uses the name {wanted}: pick a different one",
+                wanted = wanted,
+            ),
         );
         return;
     }
@@ -1577,7 +1602,11 @@ fn rename_game(ui: &AppWindow, app: &mut App, id: &str, text: String) {
         let _ = state.save(&app.state_path);
         app.toasts.show(
             ui,
-            format!("Could not rename {current}: its art folder is in use ({e})"),
+            tr!(
+                "Could not rename {current}: its art folder is in use ({e})",
+                current = current,
+                e = e,
+            ),
         );
         return;
     }
@@ -1587,9 +1616,9 @@ fn rename_game(ui: &AppWindow, app: &mut App, id: &str, text: String) {
         return;
     }
     let message = if wanted == original {
-        format!("{wanted}: original name back")
+        tr!("{wanted}: original name back", wanted = wanted)
     } else {
-        format!("Renamed to {wanted}")
+        tr!("Renamed to {wanted}", wanted = wanted)
     };
     app.toasts.show(ui, message);
 }
@@ -1625,7 +1654,7 @@ fn sync_keyboard(ui: &AppWindow, app: &App) {
         })
         .collect();
     ui.set_keyboard_open(true);
-    ui.set_keyboard_title(format!("Rename {title}").into());
+    ui.set_keyboard_title(tr!("Rename {title}", title = title).into());
     ui.set_keyboard_text(keyboard.text.as_str().into());
     ui.set_keyboard_caps(ModelRc::new(VecModel::from(caps)));
     ui.set_keyboard_focus(keyboard.focus as i32);
@@ -1776,7 +1805,7 @@ fn start_game(ui: &AppWindow, app: &mut App, game: usize) {
     if let Some(running) = app.home.running {
         let title = app.home.games[running].title.clone();
         app.toasts
-            .show(ui, format!("Close {title} first (⋯ → Close game)"));
+            .show(ui, tr!("Close {title} first (⋯ → Close game)", title = title));
         return;
     }
     // Without ViGEmBus the controller silently stays a non-Xbox pad in the game, and the
@@ -1785,7 +1814,7 @@ fn start_game(ui: &AppWindow, app: &mut App, game: usize) {
     let id = app.home.games[game].id.clone();
     if app.driver_installing {
         app.toasts
-            .show(ui, "Still setting up Xbox controller support…".into());
+            .show(ui, tr!("Still setting up Xbox controller support…").into());
         return;
     }
     if translation != Translate::Off && !app.without_driver.contains(&id) {
@@ -2120,7 +2149,7 @@ fn resume_game(ui: &AppWindow, app: &mut App) {
         }
         None => app
             .toasts
-            .show(ui, "Couldn't find the game's window".into()),
+            .show(ui, tr!("Couldn't find the game's window").into()),
     }
 }
 
@@ -2143,7 +2172,7 @@ fn home_combo(ui: &AppWindow, app: &mut App) {
         let title = app.home.games[game].title.clone();
         app.toasts.show(
             ui,
-            format!("Press A to close {title}, or hold Start + Select to go back to it"),
+            tr!("Press A to close {title}, or hold Start + Select to go back to it", title = title),
         );
     } else {
         resume_game(ui, app);
@@ -2267,7 +2296,11 @@ fn switch_to(ui: &AppWindow, app: &mut App, index: usize) {
     app.switch_to = Some(game);
     app.toasts.show(
         ui,
-        format!("Closing {closing}, then starting {}…", app.home.games[game].title),
+        tr!(
+            "Closing {closing}, then starting {next}…",
+            next = app.home.games[game].title,
+            closing = closing,
+        ),
     );
 }
 
@@ -2423,7 +2456,7 @@ fn come_back(ui: &AppWindow, app: &mut App) {
     input::IN_GAME.store(false, Ordering::Relaxed);
     if let Err(e) = ui.show() {
         app.toasts
-            .show(ui, format!("Could not show the launcher: {e}"));
+            .show(ui, tr!("Could not show the launcher: {e}", e = e));
         return;
     }
     ui.window().set_fullscreen(true);
@@ -2526,7 +2559,7 @@ impl ImageCache {
             Ok(image) => Some(image),
             Err(_) => {
                 self.problems
-                    .push(format!("Could not load image {}", path.display()));
+                    .push(tr!("Could not load image {path}", path = path.display()));
                 None
             }
         }
@@ -2646,7 +2679,7 @@ fn handle_menu_action(ui: &AppWindow, app: &mut App, action: Action) {
                 app.driver_installing = true;
                 app.toasts.show(
                     ui,
-                    "Setting up Xbox controller support: allow it when Windows asks".into(),
+                    tr!("Setting up Xbox controller support: allow it when Windows asks").into(),
                 );
                 background::spawn_driver_install(app.notifier.clone(), Driver::ViGEmBus);
             }
@@ -2718,6 +2751,16 @@ fn handle_menu_action(ui: &AppWindow, app: &mut App, action: Action) {
                         settings.desktop_control = !settings.desktop_control;
                         input::set_desktop_mode(settings.desktop_control);
                     }
+                    Setting::Language => {
+                        let code = i18n::step(delta);
+                        i18n::set(code);
+                        app.home.state.language = code.to_string();
+                        show_language(ui);
+                        // What the home screen holds ready-made; push_menus below does the rest.
+                        push_tabs(ui, app);
+                        push_selection(ui, app);
+                        push_scalars(ui, &app.home);
+                    }
                 }
                 if let Some(driver) = install
                     && !app.driver_installing
@@ -2725,7 +2768,10 @@ fn handle_menu_action(ui: &AppWindow, app: &mut App, action: Action) {
                     app.driver_installing = true;
                     app.toasts.show(
                         ui,
-                        format!("Setting up {}: allow it when Windows asks", driver.name()),
+                        tr!(
+                            "Setting up {driver}: allow it when Windows asks",
+                            driver = driver.name(),
+                        ),
                     );
                     background::spawn_driver_install(app.notifier.clone(), driver);
                 }
@@ -2914,7 +2960,7 @@ fn apply_music(
             game.art.snd0 = None;
         }
         update_music(app);
-        app.toasts.show(ui, "No music for this game".into());
+        app.toasts.show(ui, tr!("No music for this game").into());
         return;
     };
     let Some((trailer, stream)) = full
@@ -2925,12 +2971,12 @@ fn apply_music(
     };
     if !app.music_picking.insert(game_id.clone()) {
         app.toasts
-            .show(ui, "Still getting the music for this game…".into());
+            .show(ui, tr!("Still getting the music for this game…").into());
         return;
     }
     app.toasts.show(
         ui,
-        "Getting the music from the trailer… (about 15 seconds)".into(),
+        tr!("Getting the music from the trailer… (about 15 seconds)").into(),
     );
     background::spawn_picked_trailer(app.notifier.clone(), game_id, trailer, stream, dir);
 }
@@ -2949,7 +2995,7 @@ fn trailer_music_arrived(
         Err(e) => {
             diag::log(&format!("trailer music for {id}: {e}"));
             if picked {
-                app.toasts.show(ui, format!("Couldn't get the music: {e}"));
+                app.toasts.show(ui, tr!("Couldn't get the music: {e}", e = e));
             }
             return;
         }
@@ -3009,7 +3055,7 @@ fn trailer_music_arrived(
         sync_art_screen(ui, app);
     }
     if picked {
-        app.toasts.show(ui, "Music ready".into());
+        app.toasts.show(ui, tr!("Music ready").into());
     }
     // The file keeps its name, so the player is told to start over to pick up the new sound.
     if let Some(player) = &app.music {
@@ -3091,7 +3137,7 @@ fn sync_art_screen(ui: &AppWindow, app: &mut App) {
     let Some(picker) = &app.art_picker else {
         return;
     };
-    const NAMES: [&str; 4] = ["Cover", "Background", "Logo", "Music"];
+    let names = [tr!("Cover"), tr!("Background"), tr!("Logo"), tr!("Music")];
     let rows: Vec<ArtRow> = (0..art_picker::SLOTS.len())
         .map(|slot| {
             let choices = &picker.choices[slot];
@@ -3106,12 +3152,12 @@ fn sync_art_screen(ui: &AppWindow, app: &mut App) {
                 })
                 .collect();
             ArtRow {
-                name: NAMES[slot].into(),
-                label: format!(
-                    "{} of {}  ·  {}",
-                    focus + 1,
-                    choices.len(),
-                    choices[focus].label
+                name: names[slot].into(),
+                label: tr!(
+                    "{number} of {total}  ·  {label}",
+                    number = focus + 1,
+                    total = choices.len(),
+                    label = choices[focus].label,
                 )
                 .into(),
                 focus: focus as i32,
@@ -3123,11 +3169,14 @@ fn sync_art_screen(ui: &AppWindow, app: &mut App) {
     ui.set_art_title(picker.title.as_str().into());
     ui.set_art_status(
         if picker.searching {
-            format!("Looking for art… {found} pictures so far")
+            tr!("Looking for art… {found} pictures so far", found = found)
         } else if picker.trouble {
-            format!("{found} pictures found · some sources couldn't be reached (internet?) · RB to look again")
+            tr!(
+                "{found} pictures found · some sources couldn't be reached (internet?) · RB to look again",
+                found = found,
+            )
         } else {
-            format!("{found} pictures found · RB to look again")
+            tr!("{found} pictures found · RB to look again", found = found)
         }
         .into(),
     );
@@ -3299,8 +3348,8 @@ fn show_emulators(app: &mut App) {
             .filter(|g| g.platform == system)
             .count();
         match count {
-            1 => "1 game".to_string(),
-            n => format!("{n} games"),
+            1 => tr!("1 game").to_string(),
+            n => tr!("{n} games", n = n),
         }
     };
     let program = |path: &Path| {
@@ -3312,18 +3361,18 @@ fn show_emulators(app: &mut App) {
     let mut rows = Vec::new();
     if let Ok(config) = config::load(&config::data_dir()) {
         if let Some(rpcs3) = &config.rpcs3 {
-            let detail = format!(
-                "{} · {} · from config.toml",
-                program(&rpcs3.exe),
-                games("PS3")
+            let detail = tr!(
+                "{program} · {games} · from config.toml",
+                program = program(&rpcs3.exe),
+                games = games("PS3"),
             );
             rows.push(("PS3".to_string(), detail, rpcs3.exe.clone(), false));
         }
         for system in &config.systems {
-            let detail = format!(
-                "{} · {} · from config.toml",
-                program(&system.emulator),
-                games(&system.name)
+            let detail = tr!(
+                "{program} · {games} · from config.toml",
+                program = program(&system.emulator),
+                games = games(&system.name),
             );
             rows.push((system.name.clone(), detail, system.emulator.clone(), false));
         }
@@ -3333,20 +3382,20 @@ fn show_emulators(app: &mut App) {
         && !rows.iter().any(|(name, ..)| name == "PS3")
     {
         let folder = rpcs3.exe.parent().unwrap_or(&rpcs3.exe);
-        let detail = format!(
-            "{} · {} · from its game list in {}",
-            program(&rpcs3.exe),
-            games("PS3"),
-            folder.display()
+        let detail = tr!(
+            "{program} · {games} · from its game list in {folder}",
+            program = program(&rpcs3.exe),
+            games = games("PS3"),
+            folder = folder.display(),
         );
         rows.push(("PS3".to_string(), detail, rpcs3.exe.clone(), true));
     }
     for system in &app.home.state.added_systems {
-        let detail = format!(
-            "{} · {} in {}",
-            program(&system.emulator),
-            games(&system.name),
-            system.roms.display()
+        let detail = tr!(
+            "{program} · {games} in {folder}",
+            program = program(&system.emulator),
+            games = games(&system.name),
+            folder = system.roms.display(),
         );
         rows.push((system.name.clone(), detail, system.emulator.clone(), true));
     }
@@ -3358,7 +3407,7 @@ fn emulator_folder_picked(ui: &AppWindow, app: &mut App, dir: &Path) -> Sound {
     let Some((exe, preset)) = emulators::find_in(dir) else {
         app.toasts.show(
             ui,
-            "No emulator JustPlay knows here: pick the folder with RPCS3, PCSX2, Ryujinx, yuzu, Dolphin, DuckStation, PPSSPP or Cemu".into(),
+            tr!("No emulator JustPlay knows here: pick the folder with RPCS3, PCSX2, Ryujinx, yuzu, Dolphin, DuckStation, PPSSPP or Cemu").into(),
         );
         return Sound::Bump;
     };
@@ -3372,7 +3421,7 @@ fn emulator_folder_picked(ui: &AppWindow, app: &mut App, dir: &Path) -> Sound {
         || app.home.state.rpcs3.as_ref().is_some_and(|r| same_exe(&r.exe));
     if already {
         app.toasts
-            .show(ui, format!("{} is already set up", preset.name));
+            .show(ui, tr!("{emulator} is already set up", emulator = preset.name));
         show_emulators(app);
         return Sound::Bump;
     }
@@ -3396,9 +3445,10 @@ fn emulator_folder_picked(ui: &AppWindow, app: &mut App, dir: &Path) -> Sound {
     if taken {
         app.toasts.show(
             ui,
-            format!(
-                "A {} emulator is already set up: remove it first to use {}",
-                preset.system, preset.name
+            tr!(
+                "A {system} emulator is already set up: remove it first to use {emulator}",
+                system = preset.system,
+                emulator = preset.name,
             ),
         );
         return Sound::Bump;
@@ -3408,9 +3458,10 @@ fn emulator_folder_picked(ui: &AppWindow, app: &mut App, dir: &Path) -> Sound {
     }
     app.toasts.show(
         ui,
-        format!(
-            "Found {} ({}) · now pick the folder with its games",
-            preset.name, preset.system
+        tr!(
+            "Found {emulator} ({system}) · now pick the folder with its games",
+            emulator = preset.name,
+            system = preset.system,
         ),
     );
     app.pending_emulator = Some((exe, preset));
@@ -3440,11 +3491,13 @@ fn rpcs3_picked(ui: &AppWindow, app: &mut App, exe: PathBuf) -> Sound {
     }
     let found = app.home.games.iter().filter(|g| g.platform == "PS3").count();
     let message = match found {
-        0 => "RPCS3 is set up, but it has no games yet: add them in RPCS3 (File → Add Games), \
-              then Rescan library"
-            .to_string(),
-        1 => "RPCS3 is set up · 1 game in your PS3 tab".to_string(),
-        n => format!("RPCS3 is set up · {n} games in your PS3 tab"),
+        0 => tr!(
+            "RPCS3 is set up, but it has no games yet: add them in RPCS3 (File → Add Games), \
+             then Rescan library"
+        )
+        .to_string(),
+        1 => tr!("RPCS3 is set up · 1 game in your PS3 tab").to_string(),
+        n => tr!("RPCS3 is set up · {n} games in your PS3 tab", n = n),
     };
     diag::log(&format!("RPCS3 set up from the Emulators screen: {found} games"));
     app.toasts.show(ui, message);
@@ -3471,12 +3524,13 @@ fn games_folder_picked(ui: &AppWindow, app: &mut App, dir: PathBuf) -> Sound {
     }
     let found = app.home.games.iter().filter(|g| g.platform == name).count();
     let message = match found {
-        0 => format!(
-            "{name} is set up, but that folder has no {} games yet",
-            preset.extensions.join(" / ")
+        0 => tr!(
+            "{name} is set up, but that folder has no {extensions} games yet",
+            extensions = preset.extensions.join(" / "),
+            name = name,
         ),
-        1 => format!("{name} is set up · 1 game in your {name} tab"),
-        n => format!("{name} is set up · {n} games in your {name} tab"),
+        1 => tr!("{name} is set up · 1 game in your {name} tab", name = name),
+        n => tr!("{name} is set up · {n} games in your {name} tab", name = name, n = n),
     };
     app.toasts.show(ui, message);
     show_emulators(app);
@@ -3504,7 +3558,7 @@ fn remove_emulator(ui: &AppWindow, app: &mut App, program: &Path) {
     }
     app.toasts.show(
         ui,
-        "Emulator removed (its files and games are untouched)".into(),
+        tr!("Emulator removed (its files and games are untouched)").into(),
     );
     show_emulators(app);
 }
@@ -3544,9 +3598,9 @@ fn add_found_game(ui: &AppWindow, app: &mut App, index: usize) {
     app.toasts.show(
         ui,
         if fetching {
-            format!("{name} added to your PC games · getting its art")
+            tr!("{name} added to your PC games · getting its art", name = name)
         } else {
-            format!("{name} added to your PC games")
+            tr!("{name} added to your PC games", name = name)
         },
     );
 }
@@ -3560,7 +3614,7 @@ fn set_ignored(ui: &AppWindow, app: &mut App, index: usize, ignored: bool) {
         app.home.state.ignored_folders.insert(folder);
         app.toasts.show(
             ui,
-            format!("{title} won't be suggested again (Y restores it)"),
+            tr!("{title} won't be suggested again (Y restores it)", title = title),
         );
     } else {
         row.status = add_games::Status::New;
@@ -3584,42 +3638,42 @@ fn sync_add_games_screen(ui: &AppWindow, app: &mut App) {
     let (mode, title, rows, index, status) = match &screen.mode {
         add_games::Mode::Results => (
             0,
-            "Add games".to_string(),
+            tr!("Add games").to_string(),
             game_rows(screen),
             screen.focus,
             results_status(screen),
         ),
         add_games::Mode::Places => (
             1,
-            "Where to look".to_string(),
-            place_rows(screen, "Look here"),
+            tr!("Where to look").to_string(),
+            place_rows(screen, tr!("Look here")),
             screen.place_focus,
-            "Every drive, one drive, or a folder you choose".to_string(),
+            tr!("Every drive, one drive, or a folder you choose").to_string(),
         ),
         add_games::Mode::Emulators => (
             3,
-            "Emulators".to_string(),
-            place_rows(screen, "Open"),
+            tr!("Emulators").to_string(),
+            place_rows(screen, tr!("Open")),
             screen.place_focus,
-            "Play PS2, Switch, GameCube and more: pick an emulator's folder, then its games folder"
+            tr!("Play PS2, Switch, GameCube and more: pick an emulator's folder, then its games folder")
                 .to_string(),
         ),
         add_games::Mode::Browse(dir) => (
             2,
             match &screen.purpose {
-                add_games::Purpose::Games => "Choose a folder".to_string(),
-                add_games::Purpose::EmulatorProgram => "Where is the emulator?".to_string(),
+                add_games::Purpose::Games => tr!("Choose a folder").to_string(),
+                add_games::Purpose::EmulatorProgram => tr!("Where is the emulator?").to_string(),
                 add_games::Purpose::EmulatorGames(system) => {
-                    format!("Where are your {system} games?")
+                    tr!("Where are your {system} games?", system = system)
                 }
             },
-            place_rows(screen, "Open"),
+            place_rows(screen, tr!("Open")),
             screen.place_focus,
             match dir {
-                None => "Pick a drive".to_string(),
-                Some(dir) if screen.listing => format!(
-                    "Opening {}… (a sleeping drive can take a few seconds)",
-                    dir.display()
+                None => tr!("Pick a drive").to_string(),
+                Some(dir) if screen.listing => tr!(
+                    "Opening {folder}… (a sleeping drive can take a few seconds)",
+                    folder = dir.display(),
                 ),
                 Some(dir) => dir.display().to_string(),
             },
@@ -3631,7 +3685,7 @@ fn sync_add_games_screen(ui: &AppWindow, app: &mut App) {
     ui.set_add_index(index as i32);
     ui.set_add_scanning(screen.scanning);
     ui.set_add_status(status.into());
-    ui.set_add_place(format!("Looking in {}", screen.place.describe()).into());
+    ui.set_add_place(tr!("Looking in {place}", place = screen.place.describe()).into());
     ui.set_add_use_label(screen.purpose.use_label().into());
     ui.set_add_can_remove(
         screen.mode == add_games::Mode::Emulators
@@ -3649,12 +3703,12 @@ fn game_rows(screen: &add_games::AddGames) -> Vec<AddRow> {
             let selected = i == screen.focus;
             let (icon, tone, action, note) = match row.status {
                 // Segoe MDL2: game pad, check mark, crossed-out eye.
-                add_games::Status::New => ("\u{E7FC}", 0, "Add to library", ""),
-                add_games::Status::Added => ("\u{E8FB}", 1, "", "Added"),
+                add_games::Status::New => ("\u{E7FC}", 0, tr!("Add to library"), ""),
+                add_games::Status::Added => ("\u{E8FB}", 1, "", tr!("Added")),
                 add_games::Status::Ignored if selected => {
-                    ("\u{ED1A}", 2, "", "Ignored · Y to restore")
+                    ("\u{ED1A}", 2, "", tr!("Ignored · Y to restore"))
                 }
-                add_games::Status::Ignored => ("\u{ED1A}", 2, "", "Ignored"),
+                add_games::Status::Ignored => ("\u{ED1A}", 2, "", tr!("Ignored")),
             };
             AddRow {
                 title: row.candidate.title.as_str().into(),
@@ -3664,7 +3718,11 @@ fn game_rows(screen: &add_games::AddGames) -> Vec<AddRow> {
                 action: action.into(),
                 note: note.into(),
                 choice: if row.candidate.exes.len() > 1 && row.status == add_games::Status::New {
-                    format!("exe {} of {}", row.exe + 1, row.candidate.exes.len()).into()
+                    tr!(
+                        "exe {number} of {total}",
+                        number = row.exe + 1,
+                        total = row.candidate.exes.len(),
+                    ).into()
                 } else {
                     SharedString::new()
                 },
@@ -3681,17 +3739,17 @@ fn place_rows(screen: &add_games::AddGames, open: &str) -> Vec<AddRow> {
         .map(|row| {
             let (icon, action) = match row.kind {
                 // Segoe MDL2: magnifier, drive, folder.
-                add_games::PlaceKind::AllDrives => ("\u{E721}", "Look here"),
+                add_games::PlaceKind::AllDrives => ("\u{E721}", tr!("Look here")),
                 add_games::PlaceKind::LookHere if screen.purpose != add_games::Purpose::Games => {
-                    ("\u{E73E}", "Use")
+                    ("\u{E73E}", tr!("Use"))
                 }
-                add_games::PlaceKind::LookHere => ("\u{E721}", "Look here"),
+                add_games::PlaceKind::LookHere => ("\u{E721}", tr!("Look here")),
                 add_games::PlaceKind::Drive => ("\u{EDA2}", open),
                 add_games::PlaceKind::Folder => ("\u{E8B7}", open),
-                add_games::PlaceKind::Browse => ("\u{E8B7}", "Browse"),
+                add_games::PlaceKind::Browse => ("\u{E8B7}", tr!("Browse")),
                 // Segoe MDL2: game pad, plus.
                 add_games::PlaceKind::System { .. } => ("\u{E7FC}", ""),
-                add_games::PlaceKind::AddEmulator => ("\u{E710}", "Set up"),
+                add_games::PlaceKind::AddEmulator => ("\u{E710}", tr!("Set up")),
             };
             AddRow {
                 title: row.title.as_str().into(),
@@ -3708,19 +3766,23 @@ fn place_rows(screen: &add_games::AddGames, open: &str) -> Vec<AddRow> {
 
 fn results_status(screen: &add_games::AddGames) -> String {
     if screen.scanning {
-        return format!("Looking for games… {} folders checked", screen.folders);
+        return tr!("Looking for games… {count} folders checked", count = screen.folders);
     }
     if screen.rows.is_empty() {
-        return "No new games found here. Games already in your library aren't listed.".into();
+        return tr!("No new games found here. Games already in your library aren't listed.").into();
     }
     let (new, added) = (screen.new_count(), screen.added_count());
     let found = new + added;
-    let games = if found == 1 { "game" } else { "games" };
     match (new, added) {
-        (0, 0) => "Only ignored games found (Y restores one)".to_string(),
-        (0, _) => format!("All {found} added · find them in your PC tab"),
-        (_, 0) => format!("{found} new {games} found"),
-        _ => format!("{found} new {games} found · {added} added"),
+        (0, 0) => tr!("Only ignored games found (Y restores one)").to_string(),
+        (0, _) => tr!("All {found} added · find them in your PC tab", found = found),
+        (_, 0) if found == 1 => tr!("1 new game found").to_string(),
+        (_, 0) => tr!("{found} new games found", found = found),
+        _ => tr!(
+            "{found} new games found · {added} added",
+            found = found,
+            added = added,
+        ),
     }
 }
 
@@ -3868,7 +3930,7 @@ fn pad_presses(ui: &AppWindow, app: &mut App, pressed: u32, released: u32) {
             XButton::Y => {
                 clear_selected(ui, app);
                 let label = controllers::ALL[app.remap_selected].label();
-                app.toasts.show(ui, format!("{label}: added keys cleared"));
+                app.toasts.show(ui, tr!("{label}: added keys cleared", label = label));
                 Some(Sound::Back)
             }
             _ => None,
@@ -3905,7 +3967,7 @@ fn start_remap(
     return_to: controllers::Mode,
 ) -> Option<Sound> {
     if app.pads.get(app.pad_index).is_none() {
-        app.toasts.show(ui, "Connect a controller first".into());
+        app.toasts.show(ui, tr!("Connect a controller first").into());
         return None;
     }
     // Inputs already held (the press that started it) only count once let go and pressed again.
@@ -3937,10 +3999,10 @@ fn remap_event(ui: &AppWindow, app: &mut App, event: Option<controllers::RemapEv
             play_sound(app, Sound::Bump);
             app.toasts.show(
                 ui,
-                format!(
-                    "{} is already used for {} · press another button",
-                    source.label(),
-                    by.label()
+                tr!(
+                    "{source} is already used for {target} · press another button",
+                    source = source.label(),
+                    target = by.label(),
                 ),
             );
         }
@@ -3954,12 +4016,16 @@ fn finish_remap(ui: &AppWindow, app: &mut App, last: Option<(XButton, XButton)>)
     };
     app.controllers_mode = run.return_to;
     let text = match last {
-        _ if run.targets.len() > 1 => "All buttons remapped · press them to check".to_string(),
+        _ if run.targets.len() > 1 => tr!("All buttons remapped · press them to check").to_string(),
         Some((target, source)) if target == source => {
-            format!("{} is back on its own button", target.label())
+            tr!("{button} is back on its own button", button = target.label())
         }
-        Some((target, source)) => format!("{} is now on {}", target.label(), source.label()),
-        None => "Nothing changed".to_string(),
+        Some((target, source)) => tr!(
+            "{target} is now on {source}",
+            target = target.label(),
+            source = source.label(),
+        ),
+        None => tr!("Nothing changed").to_string(),
     };
     app.toasts.show(ui, text);
 }
@@ -3973,9 +4039,14 @@ fn stop_remap(ui: &AppWindow, app: &mut App) {
     play_sound(app, Sound::Back);
     if run.targets.len() > 1 && run.step > 0 {
         let done = run.step;
-        let buttons = if done == 1 { "button" } else { "buttons" };
-        app.toasts
-            .show(ui, format!("Remap stopped · {done} {buttons} kept"));
+        app.toasts.show(
+            ui,
+            if done == 1 {
+                tr!("Remap stopped · 1 button kept").into()
+            } else {
+                tr!("Remap stopped · {done} buttons kept", done = done)
+            },
+        );
     }
 }
 
@@ -4058,7 +4129,7 @@ fn remap_command(ui: &AppWindow, app: &mut App, command: usize) {
 /// Waits for the next key or pad button, which becomes an extra trigger for the selected row.
 fn start_capture(ui: &AppWindow, app: &mut App) -> Option<Sound> {
     if app.pads.get(app.pad_index).is_none() {
-        app.toasts.show(ui, "Connect a controller first".into());
+        app.toasts.show(ui, tr!("Connect a controller first").into());
         return None;
     }
     app.capturing = true;
@@ -4173,15 +4244,16 @@ fn show_hold(ui: &AppWindow, app: &App, hold: Option<(usize, controllers::HoldAc
             ui.set_hold_progress(0.0);
             return;
         }
-        controllers::HoldAction::SwitchMode(delta) => format!(
-            "Keep holding {button} for {} mode",
-            app.controllers_mode.step(delta).label()
+        controllers::HoldAction::SwitchMode(delta) => tr!(
+            "Keep holding {button} for {mode} mode",
+            mode = app.controllers_mode.step(delta).label(),
+            button = button,
         ),
         controllers::HoldAction::SwitchPad(_) => {
-            format!("Keep holding {button} to show the other controller")
+            tr!("Keep holding {button} to show the other controller", button = button)
         }
         controllers::HoldAction::MakePlayerOne => {
-            format!("Keep holding {button} to make this controller player 1")
+            tr!("Keep holding {button} to make this controller player 1", button = button)
         }
     };
     ui.set_hold_text(text.into());
@@ -4259,10 +4331,10 @@ fn drain_controller_events(ui: &AppWindow, app: &mut App) {
                     save_remaps(ui, app);
                     app.toasts.show(
                         ui,
-                        format!(
-                            "{} now also responds to {}",
-                            button.label(),
-                            trigger.label()
+                        tr!(
+                            "{button} now also responds to {trigger}",
+                            button = button.label(),
+                            trigger = trigger.label(),
                         ),
                     );
                     play_sound(app, Sound::Confirm);
@@ -4270,7 +4342,7 @@ fn drain_controller_events(ui: &AppWindow, app: &mut App) {
             }
             InputEvent::CaptureTimedOut => {
                 app.capturing = false;
-                app.toasts.show(ui, "Nothing pressed: no key added".into());
+                app.toasts.show(ui, tr!("Nothing pressed: no key added").into());
             }
             _ => {}
         }
@@ -4311,7 +4383,11 @@ fn move_pad(ui: &AppWindow, app: &mut App, from: usize, to: usize) {
     play_sound(app, Sound::Confirm);
     app.toasts.show(
         ui,
-        format!("{name} is player {} · from the next game you start", to + 1),
+        tr!(
+            "{name} is player {number} · from the next game you start",
+            number = to + 1,
+            name = name,
+        ),
     );
     push_pad_status(ui, app);
     sync_controllers_screen(ui, app);
@@ -4356,9 +4432,9 @@ fn sync_controllers_screen(ui: &AppWindow, app: &mut App) {
         return;
     }
     let title = match app.pads.len() {
-        0 => "No controller connected",
+        0 => tr!("No controller connected"),
         1 => "",
-        _ => "Hold LB / RB, press them on another controller, or click one to switch",
+        _ => tr!("Hold LB / RB, press them on another controller, or click one to switch"),
     };
     ui.set_controllers_title(title.into());
     ui.set_pad_index(app.pad_index as i32);
@@ -4374,9 +4450,9 @@ fn sync_controllers_screen(ui: &AppWindow, app: &mut App) {
             let (column, row) = controllers::place(i);
             let mut parts = Vec::new();
             match profile.and_then(|p| p.remap.get(button)) {
-                Some(source) => parts.push(format!("Now on {}", source.label())),
+                Some(source) => parts.push(tr!("Now on {source}", source = source.label())),
                 None if routes.is_some_and(|r| r[i] != Some(*button)) => {
-                    parts.push("Not on any button".to_string())
+                    parts.push(tr!("Not on any button").to_string())
                 }
                 None => {}
             }
@@ -4425,25 +4501,25 @@ fn sync_controllers_screen(ui: &AppWindow, app: &mut App) {
         let (kind, title, detail) = match run.confirm {
             Some(source) => (
                 2,
-                format!(
-                    "You moved the {}. Use it for {}?",
-                    source.label().to_lowercase(),
-                    target.label()
+                tr!(
+                    "You moved the {source}. Use it for {target}?",
+                    source = source.label().to_lowercase(),
+                    target = target.label(),
                 ),
-                "A: use it  ·  B: press again  ·  Hold B: stop".to_string(),
+                tr!("A: use it  ·  B: press again  ·  Hold B: stop").to_string(),
             ),
             None if run.targets.len() == 1 => (
                 0,
-                format!("Press the button that should act as {}", target.label()),
-                "Its own button puts it back to normal  ·  Hold B to cancel".to_string(),
+                tr!("Press the button that should act as {target}", target = target.label()),
+                tr!("Its own button puts it back to normal  ·  Hold B to cancel").to_string(),
             ),
             None => (
                 1,
-                format!("Press the button for {}", target.label()),
-                format!(
-                    "{} of {}  ·  Hold B to stop",
-                    run.step + 1,
-                    run.targets.len()
+                tr!("Press the button for {target}", target = target.label()),
+                tr!(
+                    "{number} of {total}  ·  Hold B to stop",
+                    number = run.step + 1,
+                    total = run.targets.len(),
                 ),
             ),
         };
@@ -4455,9 +4531,9 @@ fn sync_controllers_screen(ui: &AppWindow, app: &mut App) {
     ui.set_capturing(app.capturing);
     let selected = controllers::ALL[app.remap_selected];
     ui.set_capture_text(
-        format!(
-            "Press a key or a pad button that should also press {}",
-            selected.label()
+        tr!(
+            "Press a key or a pad button that should also press {button}",
+            button = selected.label(),
         )
         .into(),
     );
@@ -4483,6 +4559,13 @@ fn apply_volumes(app: &App) {
     if let Some(music) = &app.music {
         music.set_volume(settings.music_volume);
     }
+}
+
+/// Gives the window the current language: every `Tr.t` in it is asked for again.
+fn show_language(ui: &AppWindow) {
+    let tr = ui.global::<Tr>();
+    tr.on_lookup(|text, _| i18n::lookup(&text).map_or(text, SharedString::from));
+    tr.set_revision(tr.get_revision() + 1);
 }
 
 fn push_menus(ui: &AppWindow, app: &App) {
@@ -4517,7 +4600,7 @@ fn push_menus(ui: &AppWindow, app: &App) {
             Setting::SoundVolume => format!("{}%", settings.sound_volume).into(),
             Setting::MusicVolume => format!("{}%", settings.music_volume).into(),
             Setting::BackgroundDim => match settings.background_dim {
-                0 => "Off".into(),
+                0 => tr!("Off").into(),
                 dim => format!("{dim}%").into(),
             },
             Setting::LauncherScreen => {
@@ -4528,6 +4611,7 @@ fn push_menus(ui: &AppWindow, app: &App) {
             Setting::AlwaysXbox => on_off(settings.always_xbox),
             Setting::HideController => on_off(settings.hide_real),
             Setting::DesktopControl => on_off(settings.desktop_control),
+            Setting::Language => i18n::current().name.as_str().into(),
         })
         .collect();
     ui.set_settings_values(ModelRc::new(VecModel::from(values)));
@@ -4535,7 +4619,10 @@ fn push_menus(ui: &AppWindow, app: &App) {
         Some(update) => {
             ui.set_update_ready(true);
             ui.set_version_text(
-                format!("Update to {} available  ·  Y to download", update.version).into(),
+                tr!(
+                    "Update to {version} available  ·  Y to download",
+                    version = update.version,
+                ).into(),
             );
         }
         None => {
@@ -4552,7 +4639,7 @@ fn push_menus(ui: &AppWindow, app: &App) {
 fn rescan(ui: &AppWindow, app: &mut App) {
     if app.home.running.is_some() {
         app.toasts
-            .show(ui, "Close the running game before rescanning".into());
+            .show(ui, tr!("Close the running game before rescanning").into());
         return;
     }
     let warnings = match reload_library(ui, app) {
@@ -4565,11 +4652,11 @@ fn rescan(ui: &AppWindow, app: &mut App) {
     };
     app.toasts.show(
         ui,
-        format!("Library rescanned: {} games", app.home.games.len()),
+        tr!("Library rescanned: {count} games", count = app.home.games.len()),
     );
     if let Some(first) = warnings.first() {
         let more = if warnings.len() > 1 {
-            format!(" (+{} more)", warnings.len() - 1)
+            tr!(" (+{count} more)", count = warnings.len() - 1)
         } else {
             String::new()
         };
@@ -4594,7 +4681,7 @@ fn remove_game(ui: &AppWindow, app: &mut App, game: usize) {
     match reload_library(ui, app) {
         Ok(_) => app.toasts.show(
             ui,
-            format!("{title} removed from the library (its files are untouched)"),
+            tr!("{title} removed from the library (its files are untouched)", title = title),
         ),
         Err(e) => app.toasts.show(ui, e),
     }
@@ -4703,20 +4790,33 @@ fn check_drives(ui: &AppWindow, app: &mut App) {
     let added = describe(mask & !before, &app.drive_labels);
     diag::log(&format!("drives changed: +{added:?} -{removed:?}"));
     for drive in added {
-        app.toasts.show(ui, format!("Drive {drive} connected"));
+        app.toasts.show(ui, tr!("Drive {drive} connected", drive = drive));
     }
     for drive in removed {
-        app.toasts.show(ui, format!("Drive {drive} disconnected"));
+        app.toasts.show(ui, tr!("Drive {drive} disconnected", drive = drive));
     }
 }
 
-/// Today's date in the user's long Windows date format.
+/// Today's date in the user's long Windows date format, or in the launcher's language when one
+/// was chosen that Windows isn't in.
 fn local_date() -> String {
-    use windows_sys::Win32::Globalization::{DATE_LONGDATE, GetDateFormatEx};
+    use windows_sys::Win32::Globalization::{
+        DATE_LONGDATE, GetDateFormatEx, GetUserDefaultLocaleName,
+    };
+    let mut windows = [0u16; 85];
+    let len = unsafe { GetUserDefaultLocaleName(windows.as_mut_ptr(), windows.len() as i32) };
+    let windows = String::from_utf16_lossy(&windows[..(len.max(1) - 1) as usize]);
+    let code = i18n::current().code;
+    let chosen: Vec<u16> = code.encode_utf16().chain([0]).collect();
+    let locale = if code == "en" || windows.split('-').next() == code.split('-').next() {
+        std::ptr::null()
+    } else {
+        chosen.as_ptr()
+    };
     let mut buffer = [0u16; 128];
     let len = unsafe {
         GetDateFormatEx(
-            std::ptr::null(),
+            locale,
             DATE_LONGDATE,
             std::ptr::null(),
             std::ptr::null(),
@@ -4773,11 +4873,11 @@ fn played_ago(seconds: u64) -> String {
     const HOUR: u64 = 3600;
     const DAY: u64 = 24 * HOUR;
     match seconds {
-        s if s < 60 => "Played just now".into(),
-        s if s < HOUR => format!("Played {} min ago", s / 60),
-        s if s < DAY => format!("Played {} h ago", s / HOUR),
-        s if s < 2 * DAY => "Played yesterday".into(),
-        s => format!("Played {} days ago", s / DAY),
+        s if s < 60 => tr!("Played just now").into(),
+        s if s < HOUR => tr!("Played {minutes} min ago", minutes = s / 60),
+        s if s < DAY => tr!("Played {hours} h ago", hours = s / HOUR),
+        s if s < 2 * DAY => tr!("Played yesterday").into(),
+        s => tr!("Played {days} days ago", days = s / DAY),
     }
 }
 

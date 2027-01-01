@@ -19,8 +19,8 @@ const MAX_SLOT_LOOKUPS: u32 = 250;
 
 fn connect_bus() -> Result<Client, String> {
     Client::connect().map_err(|e| match e {
-        vigem_client::Error::BusNotFound => "the ViGEmBus driver is not installed".to_string(),
-        other => format!("ViGEmBus error: {other}"),
+        vigem_client::Error::BusNotFound => tr!("the ViGEmBus driver is not installed").to_string(),
+        other => tr!("ViGEmBus error: {other}", other = other),
     })
 }
 
@@ -36,10 +36,10 @@ impl VirtualPad {
         let mut target = Xbox360Wired::new(client, TargetId::XBOX360_WIRED);
         target
             .plugin()
-            .map_err(|e| format!("could not plug in the virtual pad: {e}"))?;
+            .map_err(|e| tr!("could not plug in the virtual pad: {e}", e = e))?;
         target
             .wait_ready()
-            .map_err(|e| format!("virtual pad not ready: {e}"))?;
+            .map_err(|e| tr!("virtual pad not ready: {e}", e = e))?;
         Ok(VirtualPad {
             target,
             last: XGamepad::default(),

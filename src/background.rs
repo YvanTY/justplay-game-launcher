@@ -166,7 +166,7 @@ pub fn spawn_picked_trailer(
             let result = match library::snd0::trailer_audio(&stream, &out) {
                 Ok(()) => Ok(Some((out, trailer))),
                 Err(library::snd0::Failure::NoFfmpeg) => Err(
-                    "ffmpeg isn't installed: it's needed to take the music from a trailer".into(),
+                    tr!("ffmpeg isn't installed: it's needed to take the music from a trailer").into(),
                 ),
                 Err(library::snd0::Failure::Other(e)) => Err(e),
             };
@@ -460,7 +460,7 @@ fn gather_choices(
             .cache
             .join(format!("in-use-{}.{extension}", SLOTS[slot]));
         if std::fs::copy(source, &copy).is_ok() {
-            let label = "In use now".to_string();
+            let label = tr!("In use now").to_string();
             offer(notifier, job, slot, copy, label, true, None);
         }
     }
@@ -472,7 +472,7 @@ fn gather_choices(
                 job,
                 slot,
                 path,
-                "From the game's folder".into(),
+                tr!("From the game's folder").into(),
                 false,
                 None,
             );
@@ -613,7 +613,11 @@ fn msstore_product(
                     .iter()
                     .take(4)
                     .enumerate()
-                    .map(|(i, url)| (1, url, 640, format!("Screenshot {} · {name}", i + 1))),
+                    .map(|(i, url)| (1, url, 640, tr!(
+                        "Screenshot {number} · {name}",
+                        number = i + 1,
+                        name = name,
+                    ))),
             );
         for (n, (slot, url, width, label)) in picks.enumerate() {
             if let Some(path) = fetch(
@@ -672,12 +676,12 @@ fn choices_from_wiki(
     if let Some(cover) = wiki.cover.as_deref()
         && let Some(path) = fetch(job, cancel, cover, "wiki-cover")?
     {
-        let label = "PCGamingWiki cover".to_string();
+        let label = tr!("PCGamingWiki cover").to_string();
         offer(notifier, job, 0, path, label, false, None);
     }
     match wiki.steam_app {
         Some(app) if !apps.iter().any(|(id, _)| *id == app) => {
-            let name = format!("{} (older store page)", job.title);
+            let name = tr!("{name} (older store page)", name = job.title);
             choices_from_app(notifier, job, cancel, app, &name)
         }
         _ => Ok(()),
@@ -707,7 +711,7 @@ fn choices_from_app(
     }
     let banner = steam::banner_url(app);
     if let Some(path) = fetch(job, cancel, &banner, &format!("{app}-banner"))? {
-        let label = format!("Store banner · {name}");
+        let label = tr!("Store banner · {name}", name = name);
         offer(notifier, job, 0, path, label, false, None);
     }
     if cancel.load(Ordering::Relaxed) {
@@ -715,7 +719,7 @@ fn choices_from_app(
     }
     for (i, shot) in steam::screenshots(app)?.into_iter().take(6).enumerate() {
         if let Some(path) = fetch(job, cancel, &shot.thumbnail, &format!("{app}-shot{i}"))? {
-            let label = format!("Screenshot {} · {name}", i + 1);
+            let label = tr!("Screenshot {number} · {name}", number = i + 1, name = name);
             offer(notifier, job, 1, path, label, false, Some(shot.full));
         }
     }
@@ -859,7 +863,7 @@ pub fn spawn_driver_install(notifier: Notifier, driver: crate::driver::Driver) {
     if let Err(e) = spawned {
         notifier.send(Event::DriverInstalled(
             driver,
-            Err(format!("the installer could not start: {e}")),
+            Err(tr!("the installer could not start: {e}", e = e)),
         ));
     }
 }

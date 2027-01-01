@@ -116,13 +116,13 @@ pub fn effective(choice: &ScreenChoice, screens: &[Screen]) -> ScreenChoice {
 
 pub fn describe(choice: &ScreenChoice, screens: &[Screen]) -> String {
     match choice {
-        ScreenChoice::Main if screens.len() < 2 => "Main screen (only one connected)".into(),
-        ScreenChoice::Main => "Main screen".into(),
+        ScreenChoice::Main if screens.len() < 2 => tr!("Main screen (only one connected)").into(),
+        ScreenChoice::Main => tr!("Main screen").into(),
         ScreenChoice::Screen(device) => screens.iter().find(|s| s.device == *device).map_or_else(
-            || "Main screen (chosen screen not connected)".into(),
+            || tr!("Main screen (chosen screen not connected)").into(),
             |s| s.name.clone(),
         ),
-        ScreenChoice::Duplicate => "All screens (same picture)".into(),
+        ScreenChoice::Duplicate => tr!("All screens (same picture)").into(),
     }
 }
 
@@ -174,7 +174,7 @@ pub fn screens() -> Vec<Screen> {
         .collect();
     screens.sort_by_key(|s| (!s.primary, s.x, s.y));
     for (i, screen) in screens.iter_mut().enumerate() {
-        let number = format!("Screen {}", i + 1);
+        let number = tr!("Screen {number}", number = i + 1);
         screen.name = if screen.name.is_empty() {
             number
         } else {

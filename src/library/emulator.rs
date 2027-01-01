@@ -20,18 +20,18 @@ pub fn scan(system: &SystemConfig, cache: &Cache, warnings: &mut Vec<String>) ->
         return cache.games_on(&system.name);
     }
     if !system.emulator.is_file() {
-        warnings.push(format!(
-            "{}: emulator not found at {}",
-            system.name,
-            system.emulator.display()
+        warnings.push(tr!(
+            "{name}: emulator not found at {path}",
+            name = system.name,
+            path = system.emulator.display(),
         ));
         return Vec::new();
     }
     if !system.roms.is_dir() {
-        warnings.push(format!(
-            "{}: ROM folder not found at {}",
-            system.name,
-            system.roms.display()
+        warnings.push(tr!(
+            "{name}: ROM folder not found at {path}",
+            name = system.name,
+            path = system.roms.display(),
         ));
         return Vec::new();
     }

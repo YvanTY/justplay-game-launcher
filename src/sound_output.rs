@@ -50,10 +50,10 @@ impl SoundChoice {
 
     pub fn describe(&self, outputs: &[Output]) -> String {
         match self {
-            SoundChoice::WithScreen => "With the game's screen".into(),
-            SoundChoice::WindowsDefault => "Windows default".into(),
+            SoundChoice::WithScreen => tr!("With the game's screen").into(),
+            SoundChoice::WindowsDefault => tr!("Windows default").into(),
             SoundChoice::Output { id, name } if outputs.iter().any(|o| o.id == *id) => name.clone(),
-            SoundChoice::Output { name, .. } => format!("{name} (not connected)"),
+            SoundChoice::Output { name, .. } => tr!("{name} (not connected)", name = name),
         }
     }
 }

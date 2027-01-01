@@ -12,6 +12,7 @@ use crate::{Action, Zone};
 /// Games skipped by LT / RT.
 pub const PAGE: isize = 8;
 const RECENT_LIMIT: usize = 8;
+pub const HOME_TAB: &str = "Home";
 pub const FAVORITES_TAB: &str = "Favorites";
 
 pub struct Tab {
@@ -487,7 +488,7 @@ fn build_tabs(games: &[Game], state: &State) -> Vec<Tab> {
     // Stable sort: games arrive sorted by title, so never-played games stay alphabetical.
     home.sort_by_key(|i| Reverse(last_played(i)));
     let mut tabs = vec![Tab {
-        name: "Home".into(),
+        name: HOME_TAB.into(),
         games: home,
         focus: 0,
     }];

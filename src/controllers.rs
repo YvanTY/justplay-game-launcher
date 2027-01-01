@@ -93,31 +93,31 @@ pub enum Direction {
 impl XButton {
     pub fn label(self) -> &'static str {
         match self {
-            XButton::Lt => "Left trigger",
-            XButton::Lb => "Left bumper",
-            XButton::Back => "Back / Select",
+            XButton::Lt => tr!("Left trigger"),
+            XButton::Lb => tr!("Left bumper"),
+            XButton::Back => tr!("Back / Select"),
             XButton::Start => "Start",
-            XButton::Guide => "Guide",
-            XButton::L3 => "Left stick click (L3)",
-            XButton::LsUp => "Left stick up",
-            XButton::LsLeft => "Left stick left",
-            XButton::LsRight => "Left stick right",
-            XButton::LsDown => "Left stick down",
-            XButton::DpadUp => "D-pad up",
-            XButton::DpadLeft => "D-pad left",
-            XButton::DpadRight => "D-pad right",
-            XButton::DpadDown => "D-pad down",
-            XButton::Rt => "Right trigger",
-            XButton::Rb => "Right bumper",
+            XButton::Guide => tr!("Guide"),
+            XButton::L3 => tr!("Left stick click (L3)"),
+            XButton::LsUp => tr!("Left stick up"),
+            XButton::LsLeft => tr!("Left stick left"),
+            XButton::LsRight => tr!("Left stick right"),
+            XButton::LsDown => tr!("Left stick down"),
+            XButton::DpadUp => tr!("D-pad up"),
+            XButton::DpadLeft => tr!("D-pad left"),
+            XButton::DpadRight => tr!("D-pad right"),
+            XButton::DpadDown => tr!("D-pad down"),
+            XButton::Rt => tr!("Right trigger"),
+            XButton::Rb => tr!("Right bumper"),
             XButton::Y => "Y",
             XButton::X => "X",
             XButton::B => "B",
             XButton::A => "A",
-            XButton::R3 => "Right stick click (R3)",
-            XButton::RsUp => "Right stick up",
-            XButton::RsLeft => "Right stick left",
-            XButton::RsRight => "Right stick right",
-            XButton::RsDown => "Right stick down",
+            XButton::R3 => tr!("Right stick click (R3)"),
+            XButton::RsUp => tr!("Right stick up"),
+            XButton::RsLeft => tr!("Right stick left"),
+            XButton::RsRight => tr!("Right stick right"),
+            XButton::RsDown => tr!("Right stick down"),
         }
     }
 
@@ -233,8 +233,8 @@ pub enum Trigger {
 impl Trigger {
     pub fn label(&self) -> String {
         match self {
-            Trigger::Key { name, .. } => format!("Key {name}"),
-            Trigger::Button { button } => format!("Pad {}", button.label()),
+            Trigger::Key { name, .. } => tr!("Key {name}", name = name),
+            Trigger::Button { button } => tr!("Pad {button}", button = button.label()),
         }
     }
 }
@@ -331,9 +331,9 @@ impl Mode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Mode::Test => "Test",
-            Mode::Focus => "Focus",
-            Mode::RemapAll => "Remap all",
+            Mode::Test => tr!("Test"),
+            Mode::Focus => tr!("Focus"),
+            Mode::RemapAll => tr!("Remap all"),
         }
     }
 }
